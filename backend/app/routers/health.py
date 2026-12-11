@@ -14,8 +14,12 @@ async def health():
         ollama = {"reachable": True, "models": models}
     except Exception as e:  # noqa: BLE001
         ollama = {"reachable": False, "error": str(e)}
+    from ..assistant import get_index
+
+    ix = get_index()
     return {
         "status": "ok",
+        "index": {"chunks": len(ix.chunks), "search": "hybrid" if ix.vectors is not None else "keyword"} if ix else None,
         "chat_model": s.ollama_chat_model,
         "embed_model": s.ollama_embed_model,
         "ollama": ollama,
