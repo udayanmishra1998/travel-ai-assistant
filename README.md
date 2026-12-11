@@ -29,6 +29,12 @@ cp .env.example .env
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
+Build the search index from `data/` (re-run whenever data changes):
+```bash
+cd backend
+.venv/bin/python -m app.ingest
+```
+
 Frontend:
 ```bash
 cd frontend
