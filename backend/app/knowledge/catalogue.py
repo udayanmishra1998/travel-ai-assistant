@@ -42,6 +42,11 @@ def load_packages() -> list[dict]:
     return out
 
 
+def packages_for_destination(dest: str) -> list[dict]:
+    d = dest.lower()
+    return [p for p in load_packages() if d in f"{p['destination']} {p['countries']} {p['region']} {p['name']}".lower()]
+
+
 def get_package(pid: str) -> dict | None:
     return next((p for p in load_packages() if p["id"] == pid), None)
 
