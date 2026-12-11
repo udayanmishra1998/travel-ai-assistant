@@ -1,0 +1,73 @@
+Wanderly Holidays Pvt. Ltd. (FICTIONAL SAMPLE AGENCY)
+CUSTOMER FAQ
+SAMPLE DATA for development/testing. Fictional company; prices, dates and rules are illustrative and must be replaced with real data.
+
+== BOOKING ==
+Q: How do I book a package?
+A: Choose a package and departure date, then share traveller names (as on passport), contact details and the 10% booking amount. You receive a confirmation voucher within 24 hours.
+
+Q: Can I customise a package?
+A: Yes. Hotel category, number of nights, add-on tours and flights can be modified. Customised quotes are shared within 1 working day.
+
+Q: What is twin sharing vs single occupancy?
+A: Prices are per person on a twin-sharing basis (two people in one room). A solo traveller pays the single supplement shown in the package sheet.
+
+Q: Do you offer group departures and private tours?
+A: Both. Fixed group departures have set dates; private tours can start on any date subject to availability.
+
+Q: Is the price per person?
+A: Yes, all prices are per person on twin sharing unless stated.
+
+== PAYMENT ==
+Q: What are the payment milestones?
+A: 10% at booking, 40% at 60 days before departure, balance at 30 days before departure. Last-minute bookings require full payment.
+
+Q: Which payment modes are accepted?
+A: UPI, net banking, debit/credit card, and bank transfer. A 2% gateway fee may apply on credit cards.
+
+Q: Is EMI available?
+A: No-cost EMI is available on select credit cards for bookings above INR 30,000 (sample policy).
+
+Q: Is GST/TCS charged?
+A: GST applies on the package and TCS applies on overseas packages as per Indian rules at the time of booking; this is shown in the quotation.
+
+== CANCELLATION AND REFUND ==
+Q: What is the cancellation policy?
+A: Cancellation charges depend on how close to departure you cancel; see the Cancellation Policy document. Booking amounts are generally non-refundable.
+
+Q: How long do refunds take?
+A: 7-14 working days after cancellation is processed, to the original payment mode, after deducting charges.
+
+Q: Can I change my travel date?
+A: Date changes are allowed up to 30 days before departure, subject to availability and fare difference; a rescheduling fee applies.
+
+== WHAT IS INCLUDED ==
+Q: Are flights included?
+A: Only if the package says so. Most packages show flights as 'Not included'. We can add flights on request.
+
+Q: Are meals included?
+A: Daily breakfast is included. Other meals only where listed (for example Indian dinners on Europe packages).
+
+Q: Are entry tickets included?
+A: Entry tickets named in the inclusions are included. Optional activities are extra.
+
+Q: Do you cater to vegetarian, Jain or other diets?
+A: Yes; mention it at booking. Availability varies by destination.
+
+== INSURANCE AND DOCUMENTS ==
+Q: Is travel insurance mandatory?
+A: Mandatory for Schengen visa applications and strongly recommended for all overseas trips. We can arrange it.
+
+Q: What documents do I need?
+A: Passport valid at least 6 months from return date for international trips, visa where applicable, tickets and vouchers. Indian domestic: a valid government photo ID.
+
+Q: Do you help with visas?
+A: Yes. We provide the document checklist and submit applications; visa approval is at the sole discretion of the embassy and fees are non-refundable.
+
+== DURING THE TRIP ==
+Q: Who do I contact in an emergency?
+A: A 24x7 helpline number is on your voucher, and the tour manager's number is shared 48 hours before departure.
+
+Q: What if a tour is disrupted by weather?
+A: We try to offer an alternative; refunds are not provided for events beyond our control, subject to supplier policy.
+

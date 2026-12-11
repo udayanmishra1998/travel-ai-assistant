@@ -1,0 +1,13 @@
+package_id,type,local_file,image_url,notes
+PKG-EU-001,hero,PKG-EU-001_switzerland-alpine-escape_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-EU-002,hero,PKG-EU-002_grand-europe-paris-swiss-italy_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-EU-003,hero,PKG-EU-003_greece-santorini-athens-honeymoon_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-ME-004,hero,PKG-ME-004_dubai-dazzle-family_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-ME-005,hero,PKG-ME-005_dubai-abu-dhabi-honeymoon_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-SA-006,hero,PKG-SA-006_bali-honeymoon-bliss_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-SA-007,hero,PKG-SA-007_thailand-phuket-krabi_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-SA-008,hero,PKG-SA-008_singapore-malaysia-family-fun_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-SA-009,hero,PKG-SA-009_vietnam-highlights_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-IN-010,hero,PKG-IN-010_kerala-backwaters-hills_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-IN-011,hero,PKG-IN-011_royal-rajasthan_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
+PKG-IN-012,hero,PKG-IN-012_andaman-island-escape_hero.jpg,,Placeholder; replace with a licensed image or add a URL in image_url
