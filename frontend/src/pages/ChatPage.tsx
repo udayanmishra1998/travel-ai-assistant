@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import LeadForm, { type Prefill } from '../components/LeadForm'
 
 type Package = {
   id: string
@@ -17,7 +18,18 @@ type Package = {
   image: string
 }
 type Source = { source: string; title: string; category: string }
-type Msg = { role: 'user' | 'assistant'; content: string; packages?: Package[]; sources?: Source[] }
+type Handover = { reason: string; message: string; prefill?: Prefill }
+type Msg = {
+  role: 'user' | 'assistant'
+  content: string
+  id?: number
+  packages?: Package[]
+  sources?: Source[]
+  handover?: Handover | null
+  lead?: 'open' | 'done' | 'dismissed'
+  feedback?: number
+  local?: boolean // UI-only message, not sent to the model
+}
 
 const STARTERS = [
   'Honeymoon under ₹1 lakh in May',
@@ -56,10 +68,44 @@ function PackageCard({ p }: { p: Package }) {
 }
 
 export default function ChatPage() {
+  const [conversationId, setConversationId] = useState(() => crypto.randomUUID())
   const [messages, setMessages] = useState<Msg[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+
+  const update = (i: number, patch: Partial<Msg>) => setMessages((ms) => ms.map((m, j) => (j === i ? { ...m, ...patch } : m)))
+  const leadDone = messages.some((m) => m.lead === 'done')
+
+  function openConsultant() {
+    setMessages((ms) => [
+      ...ms,
+      {
+        role: 'assistant',
+        local: true,
+        content: "Happy to connect you with a travel consultant. Share your details and we'll call you back.",
+        handover: { reason: 'customer_request', message: 'Usually within 2 working hours.' },
+        lead: 'open',
+      },
+    ])
+  }
+
+  async function sendFeedback(i: number, m: Msg, value: number) {
+    const v = m.feedback === value ? 0 : value
+    update(i, { feedback: v })
+    if (m.id) {
+      await fetch(`/api/messages/${m.id}/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: v }),
+      }).catch(() => {})
+    }
+  }
+
+  function newChat() {
+    setMessages([])
+    setConversationId(crypto.randomUUID())
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -76,13 +122,24 @@ export default function ChatPage() {
       const r = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({
+          conversation_id: conversationId,
+          messages: next.filter((m) => !m.local).map(({ role, content }) => ({ role, content })),
+        }),
       })
       const data = await r.json()
       setMessages([
         ...next,
         r.ok
-          ? { role: 'assistant', content: data.reply, packages: data.packages, sources: data.sources }
+          ? {
+              role: 'assistant',
+              content: data.reply,
+              id: data.message_id,
+              packages: data.packages,
+              sources: data.sources,
+              handover: leadDone ? null : data.handover,
+              lead: data.handover && !leadDone ? 'open' : undefined,
+            }
           : { role: 'assistant', content: `Sorry, something went wrong: ${data.detail ?? r.statusText}` },
       ])
     } catch (err) {
@@ -94,6 +151,16 @@ export default function ChatPage() {
 
   return (
     <section className="chat">
+      <div className="chat-bar">
+        <button className="ghost" onClick={newChat} disabled={loading}>
+          + New chat
+        </button>
+        {!leadDone && (
+          <button className="consult" onClick={openConsultant}>
+            📞 Talk to a consultant
+          </button>
+        )}
+      </div>
       <div className="messages">
         {messages.length === 0 && (
           <div className="welcome">
@@ -122,6 +189,41 @@ export default function ChatPage() {
                 {m.packages.map((p) => (
                   <PackageCard key={p.id} p={p} />
                 ))}
+              </div>
+            )}
+            {m.handover && m.lead === 'open' && (
+              <LeadForm
+                conversationId={conversationId}
+                reason={m.handover.reason}
+                message={m.handover.message}
+                prefill={m.handover.prefill}
+                onDone={(name) => {
+                  update(i, { lead: 'done' })
+                  setMessages((ms) => [
+                    ...ms,
+                    {
+                      role: 'assistant',
+                      local: true,
+                      content: `Thanks ${name}! 🎉 A travel consultant will call you back shortly. Meanwhile, feel free to keep asking me anything.`,
+                    },
+                  ])
+                }}
+                onCancel={() => update(i, { lead: 'dismissed' })}
+              />
+            )}
+            {m.handover && m.lead === 'dismissed' && !leadDone && (
+              <button className="chip small" onClick={() => update(i, { lead: 'open' })}>
+                Talk to a consultant
+              </button>
+            )}
+            {m.role === 'assistant' && m.id && (
+              <div className="feedback">
+                <button className={m.feedback === 1 ? 'on' : ''} onClick={() => sendFeedback(i, m, 1)} aria-label="Helpful">
+                  👍
+                </button>
+                <button className={m.feedback === -1 ? 'on' : ''} onClick={() => sendFeedback(i, m, -1)} aria-label="Not helpful">
+                  👎
+                </button>
               </div>
             )}
             {m.sources && m.sources.length > 0 && (

@@ -1,9 +1,19 @@
 from fastapi import APIRouter
 
+from .. import db
+
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 @router.get("/overview")
 async def overview():
-    # Placeholder until analytics are built.
-    return {"conversations": 0, "leads": 0, "deflection_rate": None}
+    # Full KPIs come with the dashboard; basic counts for now.
+    with db.connect() as c:
+        convs = c.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
+        leads = c.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
+    return {"conversations": convs, "leads": leads}
+
+
+@router.get("/leads")
+async def leads():
+    return db.list_leads()

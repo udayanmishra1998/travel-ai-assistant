@@ -103,7 +103,7 @@ def _destination_terms() -> dict[str, str]:
                 t = t.strip().lower()
                 if len(t) > 2:
                     terms[t] = t.title()
-    terms.update({"europe": "Europe", "uae": "UAE", "abu dhabi": "Abu Dhabi", "santorini": "Greece", "paris": "France", "phuket": "Thailand", "krabi": "Thailand"})
+    terms.update({"europe": "Europe", "schengen": "Europe","uae": "UAE", "abu dhabi": "Abu Dhabi", "santorini": "Greece", "paris": "France", "phuket": "Thailand", "krabi": "Thailand"})
     return terms
 
 

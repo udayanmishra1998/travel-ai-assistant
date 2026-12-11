@@ -1,0 +1,134 @@
+"""SQLite storage for conversations, messages and leads (stdlib only)."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from .config import get_settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL DEFAULT 'web',
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    role TEXT NOT NULL,                 -- user | assistant
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    intent TEXT,                        -- user turns
+    destinations TEXT,                  -- JSON list, user turns
+    not_offered TEXT,                   -- JSON list, user turns
+    budget INTEGER,
+    travel_month INTEGER,
+    trip_type TEXT,
+    packages TEXT,                      -- JSON list of package ids, assistant turns
+    sources TEXT,                       -- JSON list of sources, assistant turns
+    answered INTEGER,                   -- assistant turns: 0 = could not answer
+    feedback INTEGER                    -- assistant turns: 1 up, -1 down
+);
+CREATE INDEX IF NOT EXISTS ix_messages_conv ON messages(conversation_id);
+CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT,
+    preferred_time TEXT,
+    destination TEXT,
+    travel_month TEXT,
+    travellers INTEGER,
+    budget INTEGER,
+    notes TEXT,
+    reason TEXT,                        -- why handover happened
+    intent_score INTEGER,
+    status TEXT NOT NULL DEFAULT 'new', -- new | contacted | converted | lost
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@contextmanager
+def connect():
+    path = get_settings().db_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init():
+    with connect() as c:
+        c.executescript(SCHEMA)
+
+
+def ensure_conversation(conv_id: str, channel: str = "web"):
+    with connect() as c:
+        ts = now()
+        c.execute(
+            "INSERT INTO conversations(id, channel, started_at, updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at",
+            (conv_id, channel, ts, ts),
+        )
+
+
+def add_message(conv_id: str, role: str, content: str, **fields) -> int:
+    for k in ("destinations", "not_offered", "packages", "sources"):
+        if k in fields and fields[k] is not None:
+            fields[k] = json.dumps(fields[k])
+    cols = ["conversation_id", "role", "content", "created_at", *fields]
+    vals = [conv_id, role, content, now(), *fields.values()]
+    with connect() as c:
+        cur = c.execute(f"INSERT INTO messages({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+        return cur.lastrowid
+
+
+def set_feedback(message_id: int, value: int) -> bool:
+    with connect() as c:
+        cur = c.execute("UPDATE messages SET feedback=? WHERE id=? AND role='assistant'", (value, message_id))
+        return cur.rowcount > 0
+
+
+def conversation_profile(conv_id: str) -> dict:
+    """Latest known travel preferences in a conversation, used to prefill the lead form."""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT destinations, not_offered, budget, travel_month, trip_type FROM messages "
+            "WHERE conversation_id=? AND role='user' ORDER BY id",
+            (conv_id,),
+        ).fetchall()
+    prof: dict = {"destinations": [], "budget": None, "travel_month": None, "trip_type": None}
+    for r in rows:
+        for d in json.loads(r["destinations"] or "[]") + json.loads(r["not_offered"] or "[]"):
+            if d not in prof["destinations"]:
+                prof["destinations"].append(d)
+        for k in ("budget", "travel_month", "trip_type"):
+            if r[k]:
+                prof[k] = r[k]
+    return prof
+
+
+def add_lead(**fields) -> int:
+    fields["created_at"] = now()
+    cols = list(fields)
+    with connect() as c:
+        cur = c.execute(f"INSERT INTO leads({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", list(fields.values()))
+        return cur.lastrowid
+
+
+def list_leads(limit: int = 200) -> list[dict]:
+    with connect() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM leads ORDER BY id DESC LIMIT ?", (limit,))]

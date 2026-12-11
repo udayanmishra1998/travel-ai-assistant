@@ -2,10 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from . import db
 from .config import get_settings
 from .routers import admin, chat, health
 
 settings = get_settings()
+db.init()
 app = FastAPI(title="Travel AI Assistant API")
 app.add_middleware(
     CORSMiddleware,

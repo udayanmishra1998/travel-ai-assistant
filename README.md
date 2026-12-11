@@ -50,5 +50,13 @@ Open http://localhost:5173. Health check: http://localhost:8000/api/health
 3. **Matcher** (`matcher.py`): budget, month, trip type, duration and destination are pulled from the customer's words and the catalogue is filtered in code, because small local models are unreliable at price and date arithmetic. Destinations we don't sell (e.g. Japan) are flagged.
 4. **Assistant** (`app/assistant.py`): the system prompt gets the catalogue, the matches and the retrieved excerpts. The reply ends with a `PACKAGES:` line that the API turns into package cards; retrieved files are returned as sources.
 
+## Conversation logging & leads
+- Every turn is stored in SQLite (`backend/storage/app.db`): `conversations`, `messages`, `leads` (schema in `app/db.py`).
+- User turns are tagged by rules in `app/tagging.py`: intent (visa, booking intent, comparison…), destinations, destinations not offered, budget, month, trip type. Assistant turns record packages shown, sources, whether it could answer, and 👍/👎 feedback.
+- The consultant form appears inline when the customer asks for a human, shows booking intent, complains, asks for a destination we don't sell, or the bot can't answer. It's prefilled from the conversation. A "Talk to a consultant" button is always available.
+- Each lead gets a 0–100 intent score (reason + how much the customer shared).
+
+API: `POST /api/chat`, `POST /api/leads`, `POST /api/messages/{id}/feedback`, `GET /api/admin/leads`.
+
 ## Changing the model
 Edit `OLLAMA_CHAT_MODEL` in `backend/.env` (any model from `ollama list`) and restart the backend.
