@@ -83,10 +83,11 @@ def _extract_packages(text: str) -> tuple[str, list[str]]:
     return text.strip(), out[:3]
 
 
-async def answer(messages: list[dict]) -> dict:
+async def _prepare(messages: list[dict]) -> tuple[list[dict], list]:
+    """Build the model input (system prompt with catalogue, matches, knowledge) and return the retrieved hits."""
     user_turns = [m["content"] for m in messages if m["role"] == "user"]
     query = " ".join(user_turns[-2:])  # last two turns keep follow-ups in context
-    hits = await _retrieve(query)
+    hits = await _retrieve(query, k=3)
 
     knowledge = "\n\n".join(c.text for c, _ in hits) or "(no relevant excerpts found)"
     system = SYSTEM_PROMPT.format(catalogue=catalogue_brief(), knowledge=knowledge)
@@ -94,8 +95,10 @@ async def answer(messages: list[dict]) -> dict:
     matches = matches_block(" ".join(user_turns[-4:]))
     if matches:
         system += "\nMATCHES FOR THIS CUSTOMER (computed exactly from the catalogue; trust these over your own reading)\n" + matches
-    raw = await llm.chat([{"role": "system", "content": system}] + messages[-10:])
+    return [{"role": "system", "content": system}] + messages[-10:], hits
 
+
+def _finish(raw: str, hits: list) -> dict:
     reply, pkg_ids = _extract_packages(raw)
     sources, seen = [], set()
     for c, _ in hits:
@@ -103,3 +106,71 @@ async def answer(messages: list[dict]) -> dict:
             seen.add(c.source)
             sources.append({"source": c.source, "title": c.title, "category": c.category})
     return {"reply": reply, "packages": [get_package(i) for i in pkg_ids], "sources": sources[:4]}
+
+
+async def answer(messages: list[dict]) -> dict:
+    model_input, hits = await _prepare(messages)
+    return _finish(await llm.chat(model_input), hits)
+
+
+# ---------------- streaming ----------------
+
+# A trailing fragment that might still grow into a package id or the PACKAGES: line.
+_PARTIAL_ID = re.compile(r"P(K(G(-([A-Z]([A-Z](-(\d(\d\d?)?)?)?)?)?)?)?)?$")
+_MARKER = "packages:"
+
+
+class StreamCleaner:
+    """Turns raw model tokens into display text, hiding package ids and the PACKAGES: line.
+
+    Text is released as soon as it can't be part of something we hide, so the
+    customer sees words almost as fast as the model writes them.
+    """
+
+    def __init__(self):
+        self.buf = ""
+        self.stopped = False   # reached the PACKAGES: line; swallow the rest
+
+    def _safe_cut(self) -> int:
+        low = self.buf.lower()
+        if (i := low.find(_MARKER)) != -1:
+            self.stopped = True
+            return i
+        cut = len(self.buf)
+        for i in range(max(0, len(self.buf) - len(_MARKER)), len(self.buf)):
+            tail = self.buf[i:]
+            if _MARKER.startswith(tail.lower()) or _PARTIAL_ID.fullmatch(tail):
+                cut = i
+                break
+        return cut
+
+    @staticmethod
+    def _clean(text: str) -> str:
+        return re.sub(r"\(?\[?" + PKG_RE.pattern + r"\]?\)?", "", text)
+
+    def feed(self, token: str) -> str:
+        if self.stopped:
+            return ""
+        self.buf += token
+        cut = self._safe_cut()
+        out, self.buf = self.buf[:cut], self.buf[cut:]
+        if self.stopped:
+            self.buf = ""
+        return self._clean(out)
+
+    def flush(self) -> str:
+        out, self.buf = ("" if self.stopped else self._clean(self.buf)), ""
+        return out
+
+
+async def answer_stream(messages: list[dict]):
+    """Yield ("token", text) events while generating, then ("done", result)."""
+    model_input, hits = await _prepare(messages)
+    cleaner, raw = StreamCleaner(), []
+    async for token in llm.chat_stream(model_input):
+        raw.append(token)
+        if text := cleaner.feed(token):
+            yield "token", text
+    if text := cleaner.flush():
+        yield "token", text
+    yield "done", _finish("".join(raw), hits)

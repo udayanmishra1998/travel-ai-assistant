@@ -53,10 +53,12 @@ def get_package(pid: str) -> dict | None:
 
 def catalogue_brief() -> str:
     """Compact one-line-per-package table for the system prompt."""
-    lines = ["package_id | name | destination | nights/days | trip type | price per person twin (INR) | flights | visa | best season | departures"]
+    # Kept short: prompt length dominates response time on small local models.
+    # Departure dates are supplied per request by the matcher.
+    lines = ["id | name | destination | N/D | type | ₹ per person twin | flights | visa | best season"]
     for p in load_packages():
         lines.append(
             f"{p['id']} | {p['name']} | {p['destination']} | {p['nights']}N/{p['days']}D | {p['trip_type']} | "
-            f"{p['price']:,} | {p['flights']} | {p['visa']} | {p['best_season']} | {', '.join(p['departures'])}"
+            f"{p['price']:,} | {p['flights']} | {p['visa']} | {p['best_season']}"
         )
     return "\n".join(lines)

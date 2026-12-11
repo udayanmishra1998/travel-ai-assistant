@@ -56,7 +56,7 @@ Open http://localhost:5173. Health check: http://localhost:8000/api/health
 - The consultant form appears inline when the customer asks for a human, shows booking intent, complains, asks for a destination we don't sell, or the bot can't answer. It's prefilled from the conversation. A "Talk to a consultant" button is always available.
 - Each lead gets a 0–100 intent score (reason + how much the customer shared).
 
-API: `POST /api/chat`, `POST /api/leads`, `POST /api/messages/{id}/feedback`, `GET /api/admin/leads`.
+API: `POST /api/chat/stream` (server-sent events, used by the UI), `POST /api/chat` (non-streaming), `POST /api/leads`, `POST /api/messages/{id}/feedback`, `GET /api/admin/leads`.
 
 ## Admin dashboard (`/admin`)
 Built from the same tables by `app/analytics.py` (`GET /api/admin/dashboard?days=30`):

@@ -1,6 +1,8 @@
+import json
 import re
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .. import assistant, db, tagging
@@ -28,22 +30,51 @@ class ChatRequest(BaseModel):
     messages: list[Message]
 
 
-@router.post("/chat")
-async def chat(req: ChatRequest):
+def _start_turn(req: ChatRequest) -> tuple[list[dict], dict]:
     msgs = [m.model_dump() for m in req.messages]
     if not msgs or msgs[-1]["role"] != "user":
         raise HTTPException(400, "Last message must be from the user")
     user_text = msgs[-1]["content"]
-
     db.ensure_conversation(req.conversation_id)
     tags = tagging.tag_user_turn(user_text)
     db.add_message(req.conversation_id, "user", user_text, **tags)
+    return msgs, tags
 
+
+@router.post("/chat")
+async def chat(req: ChatRequest):
+    msgs, tags = _start_turn(req)
     try:
         result = await assistant.answer(msgs)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"LLM error: {e}") from e
+    return _finish_turn(req, tags, result)
 
+
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+@router.post("/chat/stream")
+async def chat_stream(req: ChatRequest):
+    """Server-sent events: {"type":"token","text":...}* then {"type":"done",...} or {"type":"error"}."""
+    msgs, tags = _start_turn(req)
+
+    async def events():
+        try:
+            async for kind, payload in assistant.answer_stream(msgs):
+                if kind == "token":
+                    yield _sse({"type": "token", "text": payload})
+                else:
+                    yield _sse({"type": "done", **_finish_turn(req, tags, payload)})
+        except Exception as e:  # noqa: BLE001
+            yield _sse({"type": "error", "detail": f"LLM error: {e}"})
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
     answered = not tagging.is_unanswered(result["reply"])
     message_id = db.add_message(
         req.conversation_id, "assistant", result["reply"],

@@ -125,3 +125,11 @@ button.consult { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412;
 .leads select { font: inherit; font-size: 12px; padding: 3px 4px; border-radius: 6px; border: 1px solid #d1d5db; }
 @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .funnel-row { grid-template-columns: 100px 1fr 70px; } .mini-split { grid-template-columns: 1fr; } .kpi-value { font-size: 20px; } }
+
+/* streaming */
+.streaming > :last-child::after { content: '▍'; margin-left: 2px; color: #0f766e; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.typing-dots span { animation: blink 1.2s infinite; }
+.typing-dots span:nth-child(2) { animation-delay: .2s; }
+.typing-dots span:nth-child(3) { animation-delay: .4s; }
+@media (prefers-reduced-motion: reduce) { .streaming > :last-child::after, .typing-dots span { animation: none; } }

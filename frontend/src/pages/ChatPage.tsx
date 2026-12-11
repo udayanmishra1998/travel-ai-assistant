@@ -29,6 +29,7 @@ type Msg = {
   lead?: 'open' | 'done' | 'dismissed'
   feedback?: number
   local?: boolean // UI-only message, not sent to the model
+  streaming?: boolean
 }
 
 const STARTERS = [
@@ -118,8 +119,13 @@ export default function ChatPage() {
     setMessages(next)
     setInput('')
     setLoading(true)
+    // Placeholder assistant message that fills in as tokens stream.
+    const idx = next.length
+    setMessages([...next, { role: 'assistant', content: '', streaming: true }])
+    const fail = (msg: string) => update(idx, { content: `Sorry, ${msg}`, streaming: false })
+
     try {
-      const r = await fetch('/api/chat', {
+      const r = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -127,25 +133,48 @@ export default function ChatPage() {
           messages: next.filter((m) => !m.local).map(({ role, content }) => ({ role, content })),
         }),
       })
-      const data = await r.json()
-      setMessages([
-        ...next,
-        r.ok
-          ? {
-              role: 'assistant',
-              content: data.reply,
-              id: data.message_id,
-              packages: data.packages,
-              sources: data.sources,
-              handover: leadDone ? null : data.handover,
-              lead: data.handover && !leadDone ? 'open' : undefined,
-            }
-          : { role: 'assistant', content: `Sorry, something went wrong: ${data.detail ?? r.statusText}` },
-      ])
+      if (!r.ok || !r.body) {
+        const d = await r.json().catch(() => ({}))
+        return fail(`something went wrong: ${d.detail ?? r.statusText}`)
+      }
+
+      const reader = r.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+      let text = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buf += decoder.decode(value, { stream: true })
+        let sep
+        while ((sep = buf.indexOf('\n\n')) !== -1) {
+          const line = buf.slice(0, sep).trim()
+          buf = buf.slice(sep + 2)
+          if (!line.startsWith('data:')) continue
+          const ev = JSON.parse(line.slice(5))
+          if (ev.type === 'token') {
+            text += ev.text
+            update(idx, { content: text })
+          } else if (ev.type === 'done') {
+            update(idx, {
+              content: ev.reply, // final cleaned text replaces the streamed draft
+              streaming: false,
+              id: ev.message_id,
+              packages: ev.packages,
+              sources: ev.sources,
+              handover: leadDone ? null : ev.handover,
+              lead: ev.handover && !leadDone ? 'open' : undefined,
+            })
+          } else if (ev.type === 'error') {
+            fail(`something went wrong: ${ev.detail}`)
+          }
+        }
+      }
     } catch (err) {
-      setMessages([...next, { role: 'assistant', content: `Sorry, I couldn't reach the server (${String(err)}).` }])
+      fail(`I couldn't reach the server (${String(err)}).`)
     } finally {
       setLoading(false)
+      update(idx, { streaming: false })
     }
   }
 
@@ -178,8 +207,12 @@ export default function ChatPage() {
         {messages.map((m, i) => (
           <div key={i} className={`turn ${m.role}`}>
             <div className={`msg ${m.role}`}>
-              {m.role === 'assistant' ? (
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+              {m.role === 'assistant' && m.streaming && !m.content ? (
+                <span className="muted typing-dots">Wanda is checking our packages<span>.</span><span>.</span><span>.</span></span>
+              ) : m.role === 'assistant' ? (
+                <div className={m.streaming ? 'streaming' : undefined}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                </div>
               ) : (
                 m.content
               )}
@@ -238,7 +271,6 @@ export default function ChatPage() {
             )}
           </div>
         ))}
-        {loading && <div className="msg assistant muted typing">Wanda is typing…</div>}
         <div ref={endRef} />
       </div>
       <form
