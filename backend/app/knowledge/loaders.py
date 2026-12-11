@@ -68,6 +68,10 @@ SKIP = {
     "visa/visa_requirements.csv",          # DOCX is used
     "faqs/faq_complete.pdf",               # TXT + DOCX cover it
     "media/media_manifest.csv",
+    # Structured tables answered by exact lookups (knowledge/schedules.py), not text search.
+    "flights/flight_schedules.csv",
+    "trains/train_schedules.csv",
+    "hotels/hotels.csv",
     "README.md",
 }
 

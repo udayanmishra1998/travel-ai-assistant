@@ -1,0 +1,259 @@
+"""Generate SAMPLE flight schedules, train schedules and hotel data into data/.
+
+    .venv/bin/python -m app.synth_data
+
+Everything here is fictional: airline, train and hotel names are invented so the
+data can't be mistaken for a real operator's timetable or rates. Times and fares
+are plausible but illustrative. Replace with real feeds (GDS/IRCTC/hotel APIs)
+for production.
+"""
+from __future__ import annotations
+
+import csv
+import random
+from pathlib import Path
+
+from .config import get_settings
+
+RNG = random.Random(7)
+NOTE = "SAMPLE DATA - fictional, for demo only"
+VALID = ("2027-01-01", "2027-12-31")
+
+# ---------------------------------------------------------------- flights
+ORIGINS = {  # city: (code, offset hours vs Delhi for long-haul westbound, eastbound)
+    "Delhi": ("DEL", 0.0, 0.0), "Mumbai": ("BOM", -0.3, 0.6), "Bengaluru": ("BLR", 0.2, 0.3),
+    "Hyderabad": ("HYD", 0.1, 0.4), "Chennai": ("MAA", 0.4, -0.1), "Kolkata": ("CCU", 0.8, -0.6),
+}
+# destination city: (code, country, base duration from Delhi in hours, direction, nonstop possible, typical via, base fare INR)
+DESTS = {
+    "Zurich": ("ZRH", "Switzerland", 8.8, "w", True, "Dubai", 52000),
+    "Paris": ("CDG", "France", 9.3, "w", True, "Doha", 48000),
+    "Rome": ("FCO", "Italy", 8.6, "w", False, "Dubai", 46000),
+    "Athens": ("ATH", "Greece", 7.8, "w", False, "Abu Dhabi", 42000),
+    "Dubai": ("DXB", "UAE", 3.6, "w", True, "", 14000),
+    "Abu Dhabi": ("AUH", "UAE", 3.8, "w", True, "", 14500),
+    "Denpasar (Bali)": ("DPS", "Indonesia", 7.6, "e", False, "Singapore", 26000),
+    "Phuket": ("HKT", "Thailand", 5.2, "e", True, "", 17500),
+    "Bangkok": ("BKK", "Thailand", 4.4, "e", True, "", 15000),
+    "Krabi": ("KBV", "Thailand", 5.6, "e", False, "Bangkok", 18500),
+    "Singapore": ("SIN", "Singapore", 5.6, "e", True, "", 19000),
+    "Kuala Lumpur": ("KUL", "Malaysia", 5.4, "e", True, "", 16500),
+    "Hanoi": ("HAN", "Vietnam", 4.2, "e", True, "", 17000),
+    "Ho Chi Minh City": ("SGN", "Vietnam", 5.3, "e", True, "", 17500),
+    "Kochi": ("COK", "India", 3.2, "d", True, "", 6200),
+    "Jaipur": ("JAI", "India", 1.1, "d", True, "", 3800),
+    "Udaipur": ("UDR", "India", 1.4, "d", True, "", 4600),
+    "Port Blair (Andaman)": ("IXZ", "India", 3.4, "d", False, "Kolkata", 8200),
+}
+AIRLINES = {
+    "d": [("IndiGlide", "6G"), ("AirVista", "VX"), ("SkyBharat", "SB")],
+    "w": [("AirVista", "VX"), ("Gulf Skyways", "GS"), ("Alpine Connect", "AQ")],
+    "e": [("Coral Air", "CR"), ("IndiGlide", "6G"), ("Lion Orchid Airways", "LO")],
+}
+DAYS_PATTERNS = ["Daily", "Daily", "Mon, Wed, Fri, Sun", "Tue, Thu, Sat", "Mon-Sat"]
+TZ_DIFF = {"w": {"Zurich": -4.5, "Paris": -4.5, "Rome": -4.5, "Athens": -3.5, "Dubai": -1.5, "Abu Dhabi": -1.5},
+           "e": {"Denpasar (Bali)": 2.5, "Phuket": 1.5, "Bangkok": 1.5, "Krabi": 1.5, "Singapore": 2.5,
+                 "Kuala Lumpur": 2.5, "Hanoi": 1.5, "Ho Chi Minh City": 1.5}}
+
+
+def _hhmm(h: float) -> str:
+    h %= 24
+    return f"{int(h):02d}:{int(round((h - int(h)) * 60)) % 60:02d}"
+
+
+def _dur(h: float) -> str:
+    return f"{int(h)}h {int(round((h - int(h)) * 60)):02d}m"
+
+
+def flights() -> list[dict]:
+    rows, used = [], set()
+    for origin, (ocode, w_off, e_off) in ORIGINS.items():
+        for dest, (dcode, country, base, direction, nonstop, via, fare) in DESTS.items():
+            if dest.startswith("Kochi") and origin in ("Bengaluru", "Chennai"):
+                continue  # short hops are usually by train/road; keep data varied
+            offset = w_off if direction == "w" else e_off if direction == "e" else RNG.uniform(-0.6, 0.6)
+            n = RNG.choice([1, 2, 2, 3])
+            for k in range(n):
+                airline, code = RNG.choice(AIRLINES[direction])
+                stops = 0 if (nonstop and (origin in ("Delhi", "Mumbai") or RNG.random() < 0.5)) else 1
+                v = via if stops else ""
+                if stops and not v:
+                    v = "Delhi" if origin != "Delhi" else "Mumbai"
+                dur = max(1.0, base + offset + (2.5 + RNG.uniform(0, 2) if stops else 0) + RNG.uniform(-0.3, 0.3))
+                dep = RNG.choice([1.5, 2.25, 6.0, 7.5, 9.75, 13.5, 16.0, 19.25, 21.5, 23.75])
+                arr_local = dep + dur + TZ_DIFF.get(direction, {}).get(dest, 0.0)
+                next_day = " (+1)" if arr_local >= 24 else ""
+                while True:
+                    no = f"{code} {RNG.randint(100, 999)}"
+                    if no not in used:
+                        used.add(no)
+                        break
+                f = int(round(fare * (1 + (0.12 if stops == 0 else -0.05) + RNG.uniform(-0.1, 0.15)) / 100) * 100)
+                rows.append({
+                    "flight_no": no, "airline": airline,
+                    "origin_city": origin, "origin_code": ocode,
+                    "destination_city": dest, "destination_code": dcode, "destination_country": country,
+                    "departure_local": _hhmm(dep), "arrival_local": _hhmm(arr_local) + next_day,
+                    "duration": _dur(dur), "stops": stops, "via": v,
+                    "days_of_operation": RNG.choice(DAYS_PATTERNS),
+                    "economy_fare_inr": f, "business_fare_inr": int(round(f * RNG.uniform(2.6, 3.4) / 100) * 100) if direction != "d" else "",
+                    "checkin_baggage": "30 kg" if direction == "w" else "20 kg" if direction == "e" else "15 kg",
+                    "valid_from": VALID[0], "valid_to": VALID[1], "note": NOTE,
+                })
+    rows.sort(key=lambda r: (r["origin_city"], r["destination_city"], r["departure_local"]))
+    return rows
+
+
+# ---------------------------------------------------------------- trains
+TRAIN_ROUTES = [
+    # country, from, from_code, to, to_code, hours, deps, names, classes (class: fare)
+    ("India", "New Delhi", "NDLS", "Jaipur", "JP", 4.6, [6.08, 17.5], ["Amber Fort Express", "Pink City Shatabdi"], {"CC": 890, "EC": 1780}),
+    ("India", "Jaipur", "JP", "Udaipur City", "UDZ", 6.9, [6.2, 22.1], ["Mewar Lakes Express", "Aravalli Night Mail"], {"SL": 340, "3A": 890, "2A": 1260}),
+    ("India", "Jaipur", "JP", "Jodhpur", "JU", 5.2, [5.55, 17.4], ["Thar Sun Express"], {"CC": 610, "2S": 175}),
+    ("India", "New Delhi", "NDLS", "Udaipur City", "UDZ", 12.1, [19.2], ["Lake Palace Express"], {"SL": 520, "3A": 1380, "2A": 1960, "1A": 3300}),
+    ("India", "New Delhi", "NDLS", "Agra Cantt", "AGC", 1.9, [6.0, 8.1], ["Taj Gateway Express", "Yamuna Vande Rapid"], {"CC": 760, "EC": 1450}),
+    ("India", "Mumbai Central", "MMCT", "Jaipur", "JP", 17.5, [18.4], ["Western Royal Express"], {"SL": 610, "3A": 1610, "2A": 2290}),
+    ("India", "Bengaluru", "SBC", "Ernakulam (Kochi)", "ERS", 10.6, [6.1, 21.0], ["Malabar Coast Express", "Backwater Night Express"], {"SL": 420, "3A": 1090, "2A": 1540}),
+    ("India", "Chennai Central", "MAS", "Ernakulam (Kochi)", "ERS", 11.4, [20.3], ["Spice Route Mail"], {"SL": 450, "3A": 1180, "2A": 1680}),
+    ("India", "Ernakulam (Kochi)", "ERS", "Thiruvananthapuram", "TVC", 4.1, [6.4, 14.2], ["Kerala Coastline Express"], {"2S": 120, "CC": 520}),
+    ("India", "Ernakulam (Kochi)", "ERS", "Alappuzha", "ALLP", 1.3, [7.15, 16.3], ["Vembanad Passenger"], {"2S": 45, "CC": 210}),
+    ("India", "Mumbai CSMT", "CSMT", "Madgaon (Goa)", "MAO", 8.8, [5.25, 23.0], ["Konkan Sea Express"], {"CC": 1250, "3A": 1190, "2A": 1690}),
+    ("India", "Howrah (Kolkata)", "HWH", "New Jalpaiguri (for Darjeeling)", "NJP", 7.8, [5.95, 20.1], ["Teesta Hills Express"], {"CC": 1420, "3A": 1090}),
+    ("Switzerland", "Zurich HB", "ZRH", "Lucerne", "LUZ", 0.9, [7.0, 9.0, 12.0, 15.0, 18.0], ["SBB InterRegio (sample)"], {"2nd": 2400, "1st": 4100}),
+    ("Switzerland", "Lucerne", "LUZ", "Interlaken Ost", "INT", 1.9, [8.05, 11.05, 14.05], ["Golden Pass Line (sample)"], {"2nd": 3300, "1st": 5600}),
+    ("Switzerland", "Interlaken Ost", "INT", "Zermatt", "ZMT", 2.3, [8.3, 12.3, 15.3], ["Alpine Valley Rail (sample)"], {"2nd": 6100, "1st": 10400}),
+    ("France/Switzerland", "Paris Gare de Lyon", "PLY", "Zurich HB", "ZRH", 4.1, [7.2, 13.2, 17.2], ["Lyria-style TGV (sample)"], {"2nd": 9500, "1st": 15800}),
+    ("Italy", "Venice Santa Lucia", "VSL", "Rome Termini", "RMT", 3.9, [7.25, 11.25, 16.25], ["Frecciarossa-style (sample)"], {"Standard": 6800, "Business": 10500}),
+    ("Italy", "Rome Termini", "RMT", "Florence SMN", "FSM", 1.6, [8.1, 12.1, 17.1], ["Frecciarossa-style (sample)"], {"Standard": 3900, "Business": 6100}),
+    ("Malaysia", "Kuala Lumpur Sentral", "KLS", "Ipoh", "IPH", 2.5, [8.0, 13.3], ["ETS Electric (sample)"], {"Economy": 1400, "Business": 2600}),
+    ("Vietnam", "Hanoi", "HAN", "Lao Cai (for Sapa)", "LCI", 8.2, [21.4], ["Sapa Night Sleeper (sample)"], {"Soft sleeper": 2600, "Deluxe cabin": 4800}),
+]
+DAYS_T = ["Daily", "Daily", "Daily", "Except Tue", "Mon, Wed, Fri"]
+
+
+def trains() -> list[dict]:
+    rows, nos = [], set()
+    for country, fr, fc, to, tc, hours, deps, names, classes in TRAIN_ROUTES:
+        for i, dep in enumerate(deps):
+            name = names[i % len(names)]
+            if country == "India":
+                while (no := str(RNG.randint(90100, 99899))) in nos:
+                    pass
+            else:
+                no = f"{tc}{RNG.randint(100, 999)}"
+            nos.add(no)
+            dur = hours + RNG.uniform(-0.2, 0.25)
+            arr = dep + dur
+            rows.append({
+                "train_no": no, "train_name": name, "country": country,
+                "from_station": fr, "from_code": fc, "to_station": to, "to_code": tc,
+                "departure": _hhmm(dep), "arrival": _hhmm(arr) + (" (+1)" if arr >= 24 else ""),
+                "duration": _dur(dur), "days_of_operation": RNG.choice(DAYS_T) if country == "India" else "Daily",
+                "classes_and_fares_inr": " | ".join(f"{c}: ₹{f:,}" for c, f in classes.items()),
+                "booking_note": "Book 60 days ahead in peak season" if country == "India" else "Swiss Travel Pass / Eurail valid where applicable",
+                "note": NOTE,
+            })
+    # return journeys
+    back = []
+    for r in rows:
+        if r["country"] == "India" or RNG.random() < 0.6:
+            b = dict(r)
+            b["from_station"], b["to_station"] = r["to_station"], r["from_station"]
+            b["from_code"], b["to_code"] = r["to_code"], r["from_code"]
+            dep = (int(r["departure"][:2]) + 7 + RNG.choice([0, 1, 2])) % 24 + RNG.choice([0, 0.25, 0.5])
+            h, m = map(int, r["duration"].replace("h", "").replace("m", "").split())
+            arr = dep + h + m / 60
+            b["departure"], b["arrival"] = _hhmm(dep), _hhmm(arr) + (" (+1)" if arr >= 24 else "")
+            b["train_no"] = str(int(r["train_no"]) + 1) if r["train_no"].isdigit() else r["train_no"][:-1] + str((int(r["train_no"][-1]) + 1) % 10)
+            back.append(b)
+    return rows + back
+
+
+# ---------------------------------------------------------------- hotels
+HOTEL_CITIES = {
+    # city: (country, areas, base 4-star INR/night, used_in_packages)
+    "Lucerne": ("Switzerland", ["Old Town", "Lakefront"], 17500, "PKG-EU-001, PKG-EU-002"),
+    "Interlaken": ("Switzerland", ["Höheweg", "Interlaken Ost"], 16000, "PKG-EU-001"),
+    "Zermatt": ("Switzerland", ["Bahnhofstrasse", "Winkelmatten"], 21000, "PKG-EU-001"),
+    "Paris": ("France", ["Montparnasse", "Opéra", "La Défense"], 15500, "PKG-EU-002"),
+    "Venice/Mestre": ("Italy", ["Mestre", "Cannaregio"], 11500, "PKG-EU-002"),
+    "Rome": ("Italy", ["Termini", "Trastevere"], 13000, "PKG-EU-002"),
+    "Athens": ("Greece", ["Plaka", "Syntagma"], 11000, "PKG-EU-003"),
+    "Santorini": ("Greece", ["Oia", "Fira", "Imerovigli"], 19500, "PKG-EU-003"),
+    "Dubai": ("UAE", ["Deira", "Bur Dubai", "Marina", "Downtown"], 8500, "PKG-ME-004, PKG-ME-005"),
+    "Abu Dhabi": ("UAE", ["Corniche", "Yas Island"], 9000, "PKG-ME-005"),
+    "Ubud (Bali)": ("Indonesia", ["Central Ubud", "Tegallalang"], 7800, "PKG-SA-006"),
+    "Seminyak (Bali)": ("Indonesia", ["Seminyak", "Nusa Dua"], 8200, "PKG-SA-006"),
+    "Phuket": ("Thailand", ["Patong", "Kata", "Karon"], 6800, "PKG-SA-007"),
+    "Krabi": ("Thailand", ["Ao Nang", "Railay"], 6200, "PKG-SA-007"),
+    "Singapore": ("Singapore", ["Bugis", "Orchard", "Sentosa"], 13500, "PKG-SA-008"),
+    "Kuala Lumpur": ("Malaysia", ["Bukit Bintang", "KLCC"], 6500, "PKG-SA-008"),
+    "Hanoi": ("Vietnam", ["Old Quarter", "Hoan Kiem"], 5200, "PKG-SA-009"),
+    "Ha Long Bay": ("Vietnam", ["Cruise", "Bai Chay"], 9800, "PKG-SA-009"),
+    "Ho Chi Minh City": ("Vietnam", ["District 1", "District 3"], 5600, "PKG-SA-009"),
+    "Munnar (Kerala)": ("India", ["Chithirapuram", "Pallivasal"], 6200, "PKG-IN-010"),
+    "Alleppey (Kerala)": ("India", ["Houseboat", "Punnamada"], 7500, "PKG-IN-010"),
+    "Jaipur": ("India", ["C-Scheme", "Amer Road"], 6800, "PKG-IN-011"),
+    "Udaipur": ("India", ["Lake Pichola", "Fateh Sagar"], 8200, "PKG-IN-011"),
+    "Jodhpur": ("India", ["Ratanada", "Old City"], 6000, "PKG-IN-011"),
+    "Havelock (Andaman)": ("India", ["Radhanagar", "Vijaynagar"], 7200, "PKG-IN-012"),
+    "Port Blair (Andaman)": ("India", ["Aberdeen Bazaar", "Corbyn's Cove"], 5200, "PKG-IN-012"),
+}
+NAME_PARTS = (["Azure", "Lotus", "Summit", "Harbour", "Saffron", "Willow", "Coral", "Meridian", "Palm", "Cedar", "Monsoon", "Silverleaf", "Lumen", "Juniper", "Tidewater"],
+              ["Grand", "Residency", "Retreat", "Suites", "Resort & Spa", "Boutique Hotel", "Inn", "Palace", "Villas", "House"])
+ROOMS = {3: [("Standard Room", 1.0), ("Superior Room", 1.2)],
+         4: [("Deluxe Room", 1.0), ("Premium View Room", 1.3), ("Family Room", 1.45)],
+         5: [("Luxury Room", 1.0), ("Junior Suite", 1.6), ("Private Pool Villa", 2.4)]}
+AMENITIES = ["Free Wi-Fi", "Pool", "Spa", "Gym", "Airport shuttle", "Kids club", "Indian restaurant", "Rooftop bar", "Beach access", "Mountain view", "Lake view", "Room service 24x7"]
+
+
+def hotels() -> list[dict]:
+    rows, names = [], set()
+    for city, (country, areas, base, pkgs) in HOTEL_CITIES.items():
+        for stars in (3, 4, 4, 5):
+            while True:
+                name = f"{RNG.choice(NAME_PARTS[0])} {RNG.choice(NAME_PARTS[1])} {city.split(' (')[0].split('/')[0]}"
+                if name not in names:
+                    names.add(name)
+                    break
+            mult = {3: 0.6, 4: 1.0, 5: 1.9}[stars] * RNG.uniform(0.9, 1.15)
+            hotel_id = f"HTL-{len(names):03d}"
+            area = RNG.choice(areas)
+            ams = ", ".join(sorted(RNG.sample(AMENITIES, 4 + stars - 3)))
+            rating = round(min(4.9, RNG.uniform(3.6, 4.2) + (stars - 3) * 0.25), 1)
+            for room, rmult in ROOMS[stars]:
+                rows.append({
+                    "hotel_id": hotel_id, "hotel_name": name, "city": city, "country": country, "area": area,
+                    "stars": stars, "guest_rating": rating, "room_type": room,
+                    "price_per_night_inr": int(round(base * mult * rmult / 100) * 100),
+                    "max_guests": 4 if "Family" in room or "Villa" in room else 3 if "Suite" in room else 2,
+                    "breakfast_included": "Yes" if stars >= 4 or RNG.random() < 0.5 else "No",
+                    "amenities": ams,
+                    "check_in": "15:00" if country != "India" else "14:00", "check_out": "11:00" if country != "India" else "12:00",
+                    "free_cancellation": RNG.choice(["Up to 7 days before", "Up to 3 days before", "Non-refundable rate"]),
+                    "used_in_packages": pkgs if stars == 4 else "",
+                    "booking": "Request via travel consultant (availability confirmed at booking)",
+                    "note": NOTE,
+                })
+    return rows
+
+
+def write(path: Path, rows: list[dict]):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    print(f"  {path.relative_to(get_settings().data_dir.resolve().parent)}: {len(rows)} rows")
+
+
+def main():
+    d = get_settings().data_dir.resolve()
+    print("Writing SAMPLE schedule and hotel data:")
+    write(d / "flights" / "flight_schedules.csv", flights())
+    write(d / "trains" / "train_schedules.csv", trains())
+    write(d / "hotels" / "hotels.csv", hotels())
+
+
+if __name__ == "__main__":
+    main()

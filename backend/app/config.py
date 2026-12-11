@@ -20,6 +20,16 @@ class Settings(BaseSettings):
 
     frontend_origin: str = "http://localhost:5173"
 
+    # Conversation memory: how many stored messages the model sees each turn.
+    history_messages: int = 20
+
+    # Web search fallback (free, no API key: DuckDuckGo).
+    web_search_enabled: bool = True
+    web_search_max_results: int = 4
+    web_search_region: str = "in-en"
+    web_search_backends: str = "duckduckgo,yahoo,brave,startpage,mojeek"  # free engines, tried in order
+    tavily_api_key: str = ""  # optional: free tier at tavily.com; used first when set (more reliable)
+
 
 @lru_cache
 def get_settings() -> Settings:

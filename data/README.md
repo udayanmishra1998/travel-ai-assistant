@@ -20,3 +20,12 @@ Drop the `data/` folder into the repo root. Structure and priority:
 Key join field: `package_id` (e.g. PKG-EU-001) is used in every package-related file.
 Prices are INR per person on twin sharing; departure dates are in 2027.
 All data is fictional. Visa rules in particular must be verified against official sources before real use.
+
+## Generated sample data (added by the project)
+Created by `backend/app/synth_data.py` (`.venv/bin/python -m app.synth_data`). All operators, trains and hotels are fictional.
+
+| File | Contents |
+|---|---|
+| `flights/flight_schedules.csv` | 226 flights from Delhi, Mumbai, Bengaluru, Hyderabad, Chennai, Kolkata to every package destination: times, duration, stops, days, economy/business fares, baggage |
+| `trains/train_schedules.csv` | 79 journeys: Rajasthan, Kerala, Agra, Goa, Darjeeling (India) plus Swiss, Paris–Zurich, Italian, Malaysian and Vietnamese routes, with class-wise fares |
+| `hotels/hotels.csv` | 286 room rates across 26 package cities: stars, area, rating, room type, price per night, guests, breakfast, cancellation, amenities |

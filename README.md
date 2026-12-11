@@ -50,6 +50,13 @@ Open http://localhost:5173. Health check: http://localhost:8000/api/health
 3. **Matcher** (`matcher.py`): budget, month, trip type, duration and destination are pulled from the customer's words and the catalogue is filtered in code, because small local models are unreliable at price and date arithmetic. Destinations we don't sell (e.g. Japan) are flagged.
 4. **Assistant** (`app/assistant.py`): the system prompt gets the catalogue, the matches and the retrieved excerpts. The reply ends with a `PACKAGES:` line that the API turns into package cards; retrieved files are returned as sources.
 
+## Flights, trains, hotels and web search
+- **Schedules & hotels** (`app/knowledge/schedules.py`): questions like "flights from Delhi to Bali", "train Jaipur to Udaipur" or "5-star hotels in Santorini" are answered by filtering `data/flights|trains|hotels/*.csv` in code; the model only explains the rows. Regenerate the sample data with `.venv/bin/python -m app.synth_data`.
+- **Web search fallback** (`app/websearch.py`): used only when our data can't answer a general travel question (e.g. a destination we don't sell) or the customer asks for something current (weather, "latest" rules). Never used for our prices or policies. Free engines via `ddgs` (no key; they rate-limit unpredictably, so several are tried in order). For reliability set `TAVILY_API_KEY` (free tier). Only the customer's question is sent, with phone numbers and emails removed. The UI shows "Searching the web…" and links the web sources.
+
+## Conversation memory
+The browser keeps the conversation id, so a reload restores the chat (`GET /api/conversations/{id}`). Each turn the server rebuilds the model context from the database: the last `HISTORY_MESSAGES` (default 20) messages.
+
 ## Conversation logging & leads
 - Every turn is stored in SQLite (`backend/storage/app.db`): `conversations`, `messages`, `leads` (schema in `app/db.py`).
 - User turns are tagged by rules in `app/tagging.py`: intent (visa, booking intent, comparison…), destinations, destinations not offered, budget, month, trip type. Assistant turns record packages shown, sources, whether it could answer, and 👍/👎 feedback.

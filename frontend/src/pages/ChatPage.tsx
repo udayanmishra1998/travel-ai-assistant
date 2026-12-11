@@ -17,7 +17,7 @@ type Package = {
   inclusions: string[]
   image: string
 }
-type Source = { source: string; title: string; category: string }
+type Source = { source: string; title: string; category: string; url?: string }
 type Handover = { reason: string; message: string; prefill?: Prefill }
 type Msg = {
   role: 'user' | 'assistant'
@@ -30,6 +30,7 @@ type Msg = {
   feedback?: number
   local?: boolean // UI-only message, not sent to the model
   streaming?: boolean
+  status?: string
 }
 
 const STARTERS = [
@@ -37,8 +38,31 @@ const STARTERS = [
   'Family trip to Dubai, budget ₹80k',
   'Compare Bali and Thailand',
   'What documents do I need for a Schengen visa?',
-  'What is your cancellation policy?',
+  'Flights from Delhi to Bali',
+  'Train from Jaipur to Udaipur',
+  'Best time to visit Japan?',
 ]
+
+// The conversation id is kept in this browser so a reload continues the same chat.
+const CONV_KEY = 'travel-assistant-conversation'
+function newConversationId() {
+  const id = crypto.randomUUID()
+  try {
+    localStorage.setItem(CONV_KEY, id)
+  } catch {
+    /* storage unavailable: chat still works, just not restored */
+  }
+  return id
+}
+function loadConversationId() {
+  try {
+    const id = localStorage.getItem(CONV_KEY)
+    if (id) return id
+  } catch {
+    /* ignore */
+  }
+  return newConversationId()
+}
 
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN')
 
@@ -69,8 +93,27 @@ function PackageCard({ p }: { p: Package }) {
 }
 
 export default function ChatPage() {
-  const [conversationId, setConversationId] = useState(() => crypto.randomUUID())
+  const [conversationId, setConversationId] = useState(loadConversationId)
   const [messages, setMessages] = useState<Msg[]>([])
+  const [restoring, setRestoring] = useState(true)
+
+  // Restore the stored conversation (last 20 messages) after a reload.
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/conversations/${conversationId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return
+        const restored: Msg[] = d.messages.map((m: Msg) => ({ ...m, lead: undefined, handover: null }))
+        if (d.lead_captured) restored.push({ role: 'assistant', local: true, content: 'A travel consultant has your details and will call you back.', lead: 'done' })
+        setMessages(restored)
+      })
+      .catch(() => {})
+      .finally(() => !cancelled && setRestoring(false))
+    return () => {
+      cancelled = true
+    }
+  }, [conversationId])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
@@ -105,7 +148,7 @@ export default function ChatPage() {
 
   function newChat() {
     setMessages([])
-    setConversationId(crypto.randomUUID())
+    setConversationId(newConversationId())
   }
 
   useEffect(() => {
@@ -128,10 +171,7 @@ export default function ChatPage() {
       const r = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          conversation_id: conversationId,
-          messages: next.filter((m) => !m.local).map(({ role, content }) => ({ role, content })),
-        }),
+        body: JSON.stringify({ conversation_id: conversationId, message: text }),
       })
       if (!r.ok || !r.body) {
         const d = await r.json().catch(() => ({}))
@@ -141,7 +181,7 @@ export default function ChatPage() {
       const reader = r.body.getReader()
       const decoder = new TextDecoder()
       let buf = ''
-      let text = ''
+      let draft = ''
       for (;;) {
         const { value, done } = await reader.read()
         if (done) break
@@ -152,9 +192,11 @@ export default function ChatPage() {
           buf = buf.slice(sep + 2)
           if (!line.startsWith('data:')) continue
           const ev = JSON.parse(line.slice(5))
-          if (ev.type === 'token') {
-            text += ev.text
-            update(idx, { content: text })
+          if (ev.type === 'status') {
+            update(idx, { status: ev.text })
+          } else if (ev.type === 'token') {
+            draft += ev.text
+            update(idx, { content: draft })
           } else if (ev.type === 'done') {
             update(idx, {
               content: ev.reply, // final cleaned text replaces the streamed draft
@@ -191,7 +233,7 @@ export default function ChatPage() {
         )}
       </div>
       <div className="messages">
-        {messages.length === 0 && (
+        {!restoring && messages.length === 0 && (
           <div className="welcome">
             <h1>Hi, I'm Wanda 👋</h1>
             <p className="muted">Your holiday advisor. Ask me about packages, prices, visas, itineraries or policies.</p>
@@ -208,7 +250,10 @@ export default function ChatPage() {
           <div key={i} className={`turn ${m.role}`}>
             <div className={`msg ${m.role}`}>
               {m.role === 'assistant' && m.streaming && !m.content ? (
-                <span className="muted typing-dots">Wanda is checking our packages<span>.</span><span>.</span><span>.</span></span>
+                <span className="muted typing-dots">
+                  {m.status ? m.status.replace(/…$/, '') : 'Wanda is checking our packages'}
+                  <span>.</span><span>.</span><span>.</span>
+                </span>
               ) : m.role === 'assistant' ? (
                 <div className={m.streaming ? 'streaming' : undefined}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
@@ -263,9 +308,15 @@ export default function ChatPage() {
               <div className="sources">
                 Sources:{' '}
                 {m.sources.map((s) => (
-                  <span key={s.source} className="source" title={s.source}>
-                    {s.title}
-                  </span>
+                  s.url ? (
+                    <a key={s.source} className="source web" href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>
+                      🌐 {s.title.length > 48 ? s.title.slice(0, 46) + '…' : s.title}
+                    </a>
+                  ) : (
+                    <span key={s.source} className="source" title={s.source}>
+                      {s.title}
+                    </span>
+                  )
                 ))}
               </div>
             )}

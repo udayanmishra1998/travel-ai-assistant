@@ -6,7 +6,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .. import assistant, db, tagging
-from ..knowledge.catalogue import load_packages
+from ..config import get_settings
+from ..knowledge.catalogue import get_package, load_packages
 from ..knowledge.matcher import MONTHS
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -27,18 +28,42 @@ class Message(BaseModel):
 
 class ChatRequest(BaseModel):
     conversation_id: str = Field(min_length=8, max_length=64)
-    messages: list[Message]
+    # Send just the new customer message; history is loaded from the database.
+    message: str | None = Field(default=None, min_length=1, max_length=4000)
+    # Legacy: full message list. Only its last user message is used.
+    messages: list[Message] | None = None
 
 
 def _start_turn(req: ChatRequest) -> tuple[list[dict], dict]:
-    msgs = [m.model_dump() for m in req.messages]
-    if not msgs or msgs[-1]["role"] != "user":
-        raise HTTPException(400, "Last message must be from the user")
-    user_text = msgs[-1]["content"]
+    user_text = req.message
+    if user_text is None and req.messages and req.messages[-1].role == "user":
+        user_text = req.messages[-1].content
+    if not user_text or not user_text.strip():
+        raise HTTPException(400, "A customer message is required")
     db.ensure_conversation(req.conversation_id)
     tags = tagging.tag_user_turn(user_text)
-    db.add_message(req.conversation_id, "user", user_text, **tags)
-    return msgs, tags
+    db.add_message(req.conversation_id, "user", user_text.strip(), **tags)
+    # Model context = the stored conversation, last N messages (includes this one).
+    history = db.recent_messages(req.conversation_id, get_settings().history_messages)
+    return [{"role": m["role"], "content": m["content"]} for m in history], tags
+
+
+@router.get("/conversations/{conversation_id}")
+async def conversation(conversation_id: str):
+    """Stored history for restoring a chat in the UI (same window the model sees)."""
+    msgs = db.recent_messages(conversation_id, get_settings().history_messages)
+    out = []
+    for m in msgs:
+        item = {"role": m["role"], "content": m["content"], "id": m["id"]}
+        if m["role"] == "assistant":
+            item["packages"] = [p for p in (get_package(i) for i in m["packages"]) if p]
+            item["sources"] = [
+                {"source": s, "title": s.rsplit("/", 1)[-1].rsplit(".", 1)[0].replace("_", " "), "category": s.split("/")[0]}
+                for s in m["sources"]
+            ]
+            item["feedback"] = m["feedback"]
+        out.append(item)
+    return {"conversation_id": conversation_id, "messages": out, "lead_captured": db.has_lead(conversation_id)}
 
 
 @router.post("/chat")
@@ -65,6 +90,8 @@ async def chat_stream(req: ChatRequest):
             async for kind, payload in assistant.answer_stream(msgs):
                 if kind == "token":
                     yield _sse({"type": "token", "text": payload})
+                elif kind == "status":
+                    yield _sse({"type": "status", "text": payload})
                 else:
                     yield _sse({"type": "done", **_finish_turn(req, tags, payload)})
         except Exception as e:  # noqa: BLE001

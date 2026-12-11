@@ -96,6 +96,27 @@ def add_message(conv_id: str, role: str, content: str, **fields) -> int:
         return cur.lastrowid
 
 
+def recent_messages(conv_id: str, limit: int = 20) -> list[dict]:
+    """Last `limit` messages of a conversation, oldest first."""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT * FROM (SELECT * FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?) ORDER BY id",
+            (conv_id, limit),
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        for k in ("destinations", "not_offered", "packages", "sources"):
+            d[k] = json.loads(d[k]) if d.get(k) else []
+        out.append(d)
+    return out
+
+
+def has_lead(conv_id: str) -> bool:
+    with connect() as c:
+        return c.execute("SELECT 1 FROM leads WHERE conversation_id=? LIMIT 1", (conv_id,)).fetchone() is not None
+
+
 def set_feedback(message_id: int, value: int) -> bool:
     with connect() as c:
         cur = c.execute("UPDATE messages SET feedback=? WHERE id=? AND role='assistant'", (value, message_id))
