@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from .knowledge.matcher import parse_prefs
+from .knowledge.schedules import travel_demand
 
 # Order matters: first match wins.
 INTENT_RULES: list[tuple[str, list[str]]] = [
@@ -17,9 +18,12 @@ INTENT_RULES: list[tuple[str, list[str]]] = [
     ("visa", ["visa", "passport", "schengen", "embassy", "immigration"]),
     ("policy", ["cancel", "cancellation", "refund", "terms", "policy", "insurance", "reschedul", "change date"]),
     ("comparison", ["compare", "comparison", " vs ", "versus", "better", "difference between", "which is"]),
+    ("flights", ["flight", "airfare", "airline", " fly ", "flying", "non-stop", "nonstop"]),
+    ("trains", ["train", "railway", " rail ", "sleeper class"]),
+    ("hotels", ["hotel", "resort", "where to stay", "accommodation", " stay ", "room ", "rooms", "villa"]),
     ("price_offers", ["price", "cost", "how much", "offer", "discount", "deal", "cheap", "emi", "payment"]),
     ("itinerary", ["itinerary", "day by day", "day-by-day", "schedule", "plan for day", "what will we do", "sightseeing"]),
-    ("flights_transport", ["flight", "airfare", "airport", "train", "transfer", "transport"]),
+    ("flights_transport", ["airport", "transfer", "transport", "how do i reach", "how to reach", "how can i reach", "get to ", "how to go", "getting to"]),
     ("destination_info", ["weather", "best time", "season", "things to do", "food", "currency", "safe", "tips"]),
     ("recommendation", ["suggest", "recommend", "honeymoon", "family", "trip", "holiday", "vacation", "package", "tour", "under", "budget", "plan"]),
 ]
@@ -33,7 +37,10 @@ INTENT_LABELS = {
     "comparison": "Comparison",
     "price_offers": "Price & offers",
     "itinerary": "Itinerary",
-    "flights_transport": "Flights & transport",
+    "flights": "Flights",
+    "trains": "Trains",
+    "hotels": "Hotels",
+    "flights_transport": "Getting there & transfers",
     "destination_info": "Destination info",
     "recommendation": "Recommendation",
     "general": "General / other",
@@ -54,8 +61,12 @@ def classify_intent(text: str) -> str:
     return "general"
 
 
+TRAVEL_FIELDS = ("lookup_type", "origin", "destination_place", "hotel_stars", "lookup_found")
+
+
 def tag_user_turn(text: str) -> dict:
     p = parse_prefs(text)
+    travel = travel_demand(text, p.not_offered)
     return {
         "intent": classify_intent(text),
         "destinations": p.destinations,
@@ -63,6 +74,7 @@ def tag_user_turn(text: str) -> dict:
         "budget": p.budget,
         "travel_month": p.month,
         "trip_type": p.trip_type,
+        **{k: travel.get(k) for k in TRAVEL_FIELDS},
     }
 
 

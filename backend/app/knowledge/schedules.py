@@ -60,6 +60,21 @@ class Places:
     origin: list[str] = field(default_factory=list)
     dest: list[str] = field(default_factory=list)
     all: list[str] = field(default_factory=list)
+    origin_name: str | None = None   # readable names for analytics, e.g. "Bengaluru"
+    dest_name: str | None = None
+
+
+# Readable name for an alias (analytics labels); default is Title Case of the alias.
+DISPLAY = {
+    "new delhi": "Delhi", "bombay": "Mumbai", "bangalore": "Bengaluru", "madras": "Chennai", "calcutta": "Kolkata",
+    "howrah": "Kolkata", "denpasar": "Bali", "cochin": "Kochi", "ernakulam": "Kochi", "saigon": "Ho Chi Minh City",
+    "ho chi minh": "Ho Chi Minh City", "halong": "Ha Long Bay", "ha long": "Ha Long Bay", "trivandrum": "Thiruvananthapuram",
+    "alappuzha": "Alleppey", "uae": "UAE", "port blair": "Port Blair",
+}
+
+
+def display_name(alias: str) -> str:
+    return DISPLAY.get(alias, alias.title())
 
 
 def find_places(text: str) -> Places:
@@ -67,24 +82,60 @@ def find_places(text: str) -> Places:
     hits: list[tuple[int, str, list[str]]] = []
     for alias in sorted(ALIASES, key=len, reverse=True):
         for m in re.finditer(rf"\b{re.escape(alias)}\b", t):
-            if not any(s <= m.start() < e for s, e, *_ in [(h[0], h[0] + len(h[1])) for h in hits]):
+            if not any(s <= m.start() < s + len(a) for s, a, _ in hits):
                 hits.append((m.start(), alias, ALIASES[alias]))
     hits.sort()
     p = Places()
+    origin_alias = dest_alias = None
+    dest_pos = None
     for pos, alias, keys in hits:
         before = t[max(0, pos - 6):pos]
         if "from" in before:
-            p.origin = keys
-        elif re.search(r"\b(to|for|in|at)\s*$", before):
-            p.dest = p.dest or keys
+            p.origin, origin_alias = keys, alias
+        elif re.search(r"\b(to|for|in|at)\s*$", before) and not p.dest:
+            p.dest, dest_alias, dest_pos = keys, alias, pos
         p.all.append(alias)
-    remaining = [ALIASES[a] for _, a, _ in hits if ALIASES[a] not in (p.origin, p.dest)]
-    for keys in remaining:
-        if not p.origin and set(keys) & ORIGIN_KEYS and p.dest != keys:
-            p.origin = keys
+    for pos, alias, keys in hits:
+        if alias in (origin_alias, dest_alias):
+            continue
+        # "Jaipur to Udaipur": a place right before "to <destination>" is the origin
+        if not p.origin and p.dest != keys and (set(keys) & ORIGIN_KEYS or (dest_pos is not None and pos < dest_pos)):
+            p.origin, origin_alias = keys, alias
         elif not p.dest:
-            p.dest = keys
+            p.dest, dest_alias = keys, alias
+    p.origin_name = display_name(origin_alias) if origin_alias else None
+    p.dest_name = display_name(dest_alias) if dest_alias else None
     return p
+
+
+def travel_demand(text: str, not_offered: list[str] | None = None) -> dict:
+    """What travel lookup a question asks for, for demand analytics.
+
+    Returns lookup_type ("flight" | "train" | "hotel" | "flight,train"), origin,
+    destination, hotel_stars and lookup_found (1 = our data had rows, 0 = unmet).
+    Empty dict if the question isn't a flight/train/hotel question.
+    """
+    want_f, want_t, want_h = bool(FLIGHT_WORDS.search(text)), bool(TRAIN_WORDS.search(text)), bool(HOTEL_WORDS.search(text))
+    if not (want_f or want_t or want_h) and REACH_WORDS.search(text):
+        want_f = want_t = True
+    if not (want_f or want_t or want_h):
+        return {}
+    p = find_places(text)
+    dest = p.dest_name or (not_offered[0] if not_offered else None)
+    if not (dest or p.origin_name):
+        return {}
+    types = [k for k, w in (("flight", want_f), ("train", want_t), ("hotel", want_h)) if w]
+    found = False
+    if p.all and (p.dest or not dest):  # a destination we don't cover is unmet, whatever the origin
+        found = (want_f and bool(lookup_flights(text, p))) or (want_t and bool(lookup_trains(text, p))) or (want_h and bool(lookup_hotels(text, p)))
+    stars = re.search(r"\b([345])[\s-]*(star|\*)", text, re.I)
+    return {
+        "lookup_type": ",".join(types),
+        "origin": p.origin_name if (want_f or want_t) else None,
+        "destination_place": dest,
+        "hotel_stars": int(stars.group(1)) if stars and want_h else None,
+        "lookup_found": int(found),
+    }
 
 
 def _match(value: str, keys: list[str]) -> bool:

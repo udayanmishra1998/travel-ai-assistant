@@ -59,8 +59,36 @@ FOLLOWUPS = {
     "human_handover": ["Can I talk to someone?", "Please call me back", "I'd like to speak to a consultant"],
     "complaint": ["I'm not happy with the response time on my last booking", "Had a bad experience with my last refund"],
 }
-FOLLOWUP_WEIGHTS = {"price_offers": 22, "visa": 14, "itinerary": 10, "policy": 10, "comparison": 9, "flights_transport": 8,
-                    "destination_info": 9, "booking_intent": 10, "human_handover": 5, "complaint": 2}
+FOLLOWUPS |= {
+    "flights": ["Flights from {origin} to {fcity}", "Cheapest flight to {fcity} from {origin}",
+                "Is there a direct flight from {origin} to {fcity}?", "{origin} to {fcity} flight timings"],
+    "trains": ["Train from {tfrom} to {tto}", "Train schedule {tfrom} to {tto}", "Is there an overnight train from {tfrom} to {tto}?"],
+    "hotels": ["{stars} star hotels in {hcity}", "Family hotel in {hcity} under 8000 per night", "Where to stay in {hcity}? Any good hotels?",
+               "Hotels in {hcity} with breakfast"],
+}
+FOLLOWUP_WEIGHTS = {"price_offers": 20, "visa": 13, "itinerary": 9, "policy": 9, "comparison": 8, "flights_transport": 4,
+                    "destination_info": 8, "booking_intent": 10, "human_handover": 5, "complaint": 2,
+                    "flights": 16, "trains": 6, "hotels": 12}
+
+# Destination -> city used in flight / hotel searches. Unoffered ones produce unmet demand.
+FLIGHT_CITY = {
+    "Bali": ["Bali"], "Dubai": ["Dubai"], "Thailand": ["Phuket", "Bangkok", "Krabi"], "Switzerland": ["Zurich"],
+    "Kerala": ["Kochi"], "Singapore": ["Singapore"], "Vietnam": ["Hanoi", "Ho Chi Minh"], "Greece": ["Athens"],
+    "Andaman": ["Port Blair"], "Rajasthan": ["Jaipur", "Udaipur"], "Europe": ["Paris", "Rome"], "Abu Dhabi": ["Abu Dhabi"],
+    "Japan": ["Tokyo", "Osaka"], "Maldives": ["Maldives"], "Bhutan": ["Paro"], "Sri Lanka": ["Colombo"], "Kashmir": ["Srinagar"],
+    "Turkey": ["Istanbul"], "Australia": ["Sydney"], "Mauritius": ["Mauritius"], "Ladakh": ["Leh"], "Nepal": ["Kathmandu"],
+}
+HOTEL_CITY = {
+    "Bali": ["Ubud", "Seminyak"], "Thailand": ["Phuket", "Krabi"], "Switzerland": ["Lucerne", "Interlaken", "Zermatt"],
+    "Kerala": ["Munnar", "Alleppey"], "Greece": ["Santorini", "Athens"], "Andaman": ["Havelock"], "Rajasthan": ["Jaipur", "Udaipur"],
+    "Vietnam": ["Hanoi", "Ha Long Bay"], "Europe": ["Paris", "Rome"],
+}
+ORIGIN_W = {"Delhi": 30, "Mumbai": 25, "Bengaluru": 18, "Hyderabad": 10, "Chennai": 9, "Kolkata": 8}
+# (from, to, weight); the last few have no train in our data -> unmet demand
+TRAIN_PAIRS = [("Delhi", "Jaipur", 10), ("Jaipur", "Udaipur", 8), ("Delhi", "Agra", 9), ("Bengaluru", "Kochi", 7),
+               ("Chennai", "Kochi", 4), ("Kochi", "Alleppey", 5), ("Mumbai", "Goa", 7), ("Jaipur", "Jodhpur", 4),
+               ("Delhi", "Udaipur", 4), ("Kolkata", "Darjeeling", 3), ("Lucerne", "Interlaken", 3), ("Venice", "Rome", 2),
+               ("Delhi", "Goa", 4), ("Delhi", "Srinagar", 3), ("Mumbai", "Kochi", 3), ("Bengaluru", "Goa", 3)]
 
 # Questions the knowledge base can't answer: these become "information gaps".
 GAP_QUESTIONS = [
@@ -111,13 +139,30 @@ def build_conversation(progress: float) -> tuple[list[tuple[str, str, dict]], st
     dest = RNG.choices(list(weights), weights=list(weights.values()))[0]
     alt = RNG.choice([d for d in ["Bali", "Thailand", "Dubai", "Vietnam", "Singapore", "Greece", "Switzerland"] if d != dest])
     trip_key = RNG.choices(list(TRIP), weights=[35, 35, 18, 12])[0]
+    tfrom, tto = wpick({(a, b): w for a, b, w in TRAIN_PAIRS})
+    if dest == "Kerala" and RNG.random() < 0.6:
+        tfrom, tto = RNG.choice([("Bengaluru", "Kochi"), ("Chennai", "Kochi"), ("Kochi", "Alleppey")])
+    elif dest == "Rajasthan" and RNG.random() < 0.6:
+        tfrom, tto = RNG.choice([("Delhi", "Jaipur"), ("Jaipur", "Udaipur"), ("Delhi", "Udaipur")])
     fill = {
         "dest": dest, "alt": alt, "trip": RNG.choice(TRIP[trip_key]),
         "month": RNG.choice(MONTHS), "budget": RNG.choice(BUDGETS),
+        "origin": wpick(ORIGIN_W), "fcity": RNG.choice(FLIGHT_CITY.get(dest, [dest])),
+        "hcity": RNG.choice(HOTEL_CITY.get(dest, FLIGHT_CITY.get(dest, [dest]))),
+        "stars": RNG.choice([3, 4, 4, 5, 5]), "tfrom": tfrom, "tto": tto,
     }
 
     turns: list[tuple[str, str, dict]] = []
     offered = bool(packages_for(dest))
+    # About a third of customers start with logistics: a flight, train or hotel question.
+    if RNG.random() < 0.35:
+        kind = RNG.choices(["flights", "hotels", "trains"], weights=[50, 32, 18])[0]
+        turns.append(("user", RNG.choice(FOLLOWUPS[kind]).format(**fill), {}))
+        has_data = offered or kind == "trains"
+        web = not has_data and RNG.random() < 0.65
+        turns.append(("assistant", "Here are the options from our data." if has_data else
+                      ("We don't have schedules for that in our data; here's what I found online." if web else UNANSWERED_REPLY),
+                      {"answered": int(has_data or web), "web_used": int(web), "gap": not (has_data or web)}))
     opener = RNG.choice(OPENERS).format(**fill)
     turns.append(("user", opener, {}))
     if offered:
@@ -136,6 +181,12 @@ def build_conversation(progress: float) -> tuple[list[tuple[str, str, dict]], st
         intent = wpick(FOLLOWUP_WEIGHTS)
         q = RNG.choice(FOLLOWUPS[intent]).format(**fill)
         turns.append(("user", q, {}))
+        if intent in ("flights", "trains", "hotels") and not offered:
+            # No schedule/hotel data for this place: answered from the web most of the time
+            web = RNG.random() < 0.65
+            turns.append(("assistant", "We don't have schedules for that in our data; here's what I found online." if web else UNANSWERED_REPLY,
+                          {"answered": 1 if web else 0, "web_used": int(web), "gap": not web}))
+            continue
         turns.append(("assistant", "Sure, here are the details.", {"packages": packages_for(dest)[:1] if intent in ("price_offers", "booking_intent") else [], "answered": 1}))
         if intent in ("booking_intent", "human_handover", "complaint"):
             reason = {"booking_intent": "booking_intent", "human_handover": "customer_request", "complaint": "complaint"}[intent]
@@ -154,7 +205,7 @@ def clear_seed(c):
     c.execute("DELETE FROM conversations WHERE id LIKE 'seed-%'")
 
 
-def seed(days: int = 60, per_day: float = 7.0):
+def seed(days: int = 60, per_day: float = 9.0):
     db.init()
     end = datetime.now(timezone.utc).replace(microsecond=0)
     start = end - timedelta(days=days)
@@ -183,20 +234,18 @@ def seed(days: int = 60, per_day: float = 7.0):
                         for k in ("budget", "travel_month"):
                             profile[k] = tags[k] or profile[k]
                         profile["destinations"] += tags["destinations"] + tags["not_offered"]
-                        c.execute(
-                            "INSERT INTO messages(conversation_id, role, content, created_at, intent, destinations, not_offered, budget, travel_month, trip_type) "
-                            "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                            (cid, "user", text, t.isoformat(), tags["intent"], json.dumps(tags["destinations"]),
-                             json.dumps(tags["not_offered"]), tags["budget"], tags["travel_month"], tags["trip_type"]),
-                        )
+                        row = {"conversation_id": cid, "role": "user", "content": text, "created_at": t.isoformat(),
+                               **tags, "destinations": json.dumps(tags["destinations"]), "not_offered": json.dumps(tags["not_offered"])}
+                        c.execute(f"INSERT INTO messages({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
                     else:
                         if extra.get("gap"):
                             fb = RNG.choices([None, -1, 1], weights=[55, 40, 5])[0]
                         else:
                             fb = RNG.choices([None, 1, -1], weights=[70, 25, 5])[0]
                         c.execute(
-                            "INSERT INTO messages(conversation_id, role, content, created_at, packages, sources, answered, feedback) VALUES (?,?,?,?,?,?,?,?)",
-                            (cid, "assistant", text, t.isoformat(), json.dumps(extra.get("packages", [])), "[]", extra.get("answered", 1), fb),
+                            "INSERT INTO messages(conversation_id, role, content, created_at, packages, sources, answered, feedback, web_used) VALUES (?,?,?,?,?,?,?,?,?)",
+                            (cid, "assistant", text, t.isoformat(), json.dumps(extra.get("packages", [])), "[]", extra.get("answered", 1), fb,
+                             extra.get("web_used", 0)),
                         )
                     n_msg += 1
 
@@ -225,6 +274,6 @@ def seed(days: int = 60, per_day: float = 7.0):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=60)
-    ap.add_argument("--per-day", type=float, default=7.0)
+    ap.add_argument("--per-day", type=float, default=9.0)
     a = ap.parse_args()
     seed(a.days, a.per_day)

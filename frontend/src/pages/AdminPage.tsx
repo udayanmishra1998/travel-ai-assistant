@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import {
   Bar,
@@ -37,6 +37,33 @@ type Dashboard = {
   lead_reasons: { reason: string; count: number }[]
   leads: Lead[]
   insights: string[]
+  generated_at: string
+  travel: Travel
+}
+type Route = { type: string; origin: string; destination: string; searches: number; previous: number; growth: number | null; found_rate: number | null }
+type Travel = {
+  mix: { type: string; searches: number; previous: number; growth: number | null }[]
+  routes: Route[]
+  trending_routes: Route[]
+  hotels: { city: string; searches: number; previous: number; growth: number | null; found_rate: number | null; stars: Record<string, number> }[]
+  departure_cities: { city: string; flight: number; train: number; total: number }[]
+  unmet: { type: string; origin: string; destination: string; searches: number; label: string }[]
+  unmet_destinations: { destination: string; searches: number; by_type: Record<string, number> }[]
+  web_searches: number
+  web_share: number | null
+}
+
+const REFRESH_MS = 30_000
+const TYPE_ICON: Record<string, string> = { Flight: '✈️', Train: '🚆', Hotel: '🏨' }
+
+function Growth({ g }: { g: number | null }) {
+  if (g == null) return <span className="muted small-inline">new</span>
+  return <span className={`growth ${g >= 0 ? 'up' : 'down'}`}>{g >= 0 ? '▲' : '▼'} {Math.abs(g)}%</span>
+}
+
+function Coverage({ rate }: { rate: number | null }) {
+  if (rate == null) return null
+  return rate >= 50 ? <span className="tag ok">In our data</span> : <span className="tag new">Not in our data</span>
 }
 
 const inr = (n: number | null | undefined) => (n == null ? '–' : '₹' + n.toLocaleString('en-IN'))
@@ -82,14 +109,41 @@ export default function AdminPage() {
   const [days, setDays] = useState(30)
   const [data, setData] = useState<Dashboard | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setError(null)
+      setRefreshing(true)
+      try {
+        const r = await fetch(`/api/admin/dashboard?days=${days}`)
+        if (!r.ok) throw new Error(r.statusText)
+        setData(await r.json())
+        setUpdatedAt(new Date())
+        setError(null)
+      } catch (e) {
+        if (!silent) setError(String(e))
+      } finally {
+        setRefreshing(false)
+      }
+    },
+    [days],
+  )
+
+  // Load now, then refresh every 30s while the tab is visible, so new chats show up live.
   useEffect(() => {
-    setError(null)
-    fetch(`/api/admin/dashboard?days=${days}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.statusText)))
-      .then(setData)
-      .catch((e) => setError(String(e)))
-  }, [days])
+    load()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load(true)
+    }, REFRESH_MS)
+    const onVisible = () => document.visibilityState === 'visible' && load(true)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [load])
 
   async function setStatus(id: number, status: string) {
     setData((d) => d && { ...d, leads: d.leads.map((l) => (l.id === id ? { ...l, status } : l)) })
@@ -109,6 +163,11 @@ export default function AdminPage() {
           <h1>Customer insights</h1>
           <p className="muted">
             What customers ask the travel assistant. <span className="badge">Includes sample data</span>
+          </p>
+          <p className="muted live">
+            <span className={`dot ${refreshing ? 'busy' : ''}`} aria-hidden /> Live · updated{' '}
+            {updatedAt?.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · refreshes every 30s{' '}
+            <button className="link" onClick={() => load()} disabled={refreshing}>Refresh now</button>
           </p>
         </div>
         <div className="range" role="group" aria-label="Date range">
@@ -190,6 +249,111 @@ export default function AdminPage() {
               <Bar dataKey="count" fill={C.s1} radius={[0, 4, 4, 0]} label={{ position: 'right', fontSize: 11, fill: C.ink2 }} />
             </BarChart>
           </ResponsiveContainer>
+        </Panel>
+
+        <div className="section-head wide">
+          <h2>Flights, trains &amp; hotels demand</h2>
+          <p className="muted">What customers search for beyond packages: routes, departure cities and stays.</p>
+        </div>
+
+        <div className="travel-mix wide">
+          {data.travel.mix.map((m) => (
+            <div className="kpi" key={m.type}>
+              <div className="kpi-label">{TYPE_ICON[m.type]} {m.type} searches</div>
+              <div className="kpi-value">{m.searches}</div>
+              <div className="kpi-foot"><Growth g={m.growth} /> <span className="muted">vs previous {data.days}d</span></div>
+            </div>
+          ))}
+          <div className="kpi" title="Answers that used the web search fallback">
+            <div className="kpi-label">🌐 Answered via web search</div>
+            <div className="kpi-value">{data.travel.web_searches}</div>
+            <div className="kpi-foot"><span className="muted">{data.travel.web_share ?? 0}% of answers</span></div>
+          </div>
+        </div>
+
+        <Panel title="Top searched routes" sub="Flight and train searches by route">
+          <div className="tbl-wrap short">
+            <table className="tbl">
+              <thead><tr><th>Route</th><th>Searches</th><th>Change</th><th>Data</th></tr></thead>
+              <tbody>
+                {data.travel.routes.map((r) => (
+                  <tr key={`${r.type}-${r.origin}-${r.destination}`}>
+                    <td><span aria-label={r.type} title={r.type}>{TYPE_ICON[r.type]}</span> <strong>{r.origin} → {r.destination}</strong></td>
+                    <td>{r.searches}</td>
+                    <td><Growth g={r.growth} /></td>
+                    <td><Coverage rate={r.found_rate} /></td>
+                  </tr>
+                ))}
+                {data.travel.routes.length === 0 && <tr><td colSpan={4} className="muted">No route searches in this period yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title="Unmet travel demand" sub="Flight, train and hotel searches we had no data for. Candidates for new supply or partners">
+          <ResponsiveContainer width="100%" height={Math.max(160, data.travel.unmet_destinations.length * 28)}>
+            <BarChart data={data.travel.unmet_destinations} layout="vertical" margin={{ top: 0, right: 28, left: 8, bottom: 0 }} barCategoryGap={4}>
+              <XAxis type="number" hide />
+              <YAxis type="category" dataKey="destination" width={88} tick={{ fontSize: 12, fill: '#374151' }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#f3f4f6' }}
+                formatter={(v: number, _n, p) => [`${v} searches (${Object.entries(p.payload.by_type).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ')})`, '']} />
+              <Bar dataKey="searches" fill={C.s2} radius={[0, 4, 4, 0]} label={{ position: 'right', fontSize: 11, fill: C.ink2 }} />
+            </BarChart>
+          </ResponsiveContainer>
+          {data.travel.unmet.length > 0 && (
+            <div className="kv-list">
+              <h3>Top unmet searches</h3>
+              {data.travel.unmet.slice(0, 5).map((u) => (
+                <div className="kv" key={u.label + u.type}><span>{TYPE_ICON[u.type]} {u.label}</span><span>{u.searches}</span></div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel title="Departure cities" sub="Where customers want to travel from">
+          <div className="legend">
+            <span><i style={{ background: C.s1 }} /> Flights</span>
+            <span><i style={{ background: C.s2 }} /> Trains</span>
+          </div>
+          <ResponsiveContainer width="100%" height={Math.max(160, data.travel.departure_cities.length * 28)}>
+            <BarChart data={data.travel.departure_cities} layout="vertical" margin={{ top: 0, right: 28, left: 8, bottom: 0 }} barCategoryGap={4}>
+              <XAxis type="number" hide />
+              <YAxis type="category" dataKey="city" width={88} tick={{ fontSize: 12, fill: '#374151' }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#f3f4f6' }} />
+              <Bar dataKey="flight" name="Flights" stackId="a" fill={C.s1} stroke="#fff" strokeWidth={1} />
+              <Bar dataKey="train" name="Trains" stackId="a" fill={C.s2} stroke="#fff" strokeWidth={1} radius={[0, 4, 4, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Panel>
+
+        <Panel title="Hotel demand by city" sub="Hotel searches, star level asked for, and whether we have hotels there">
+          <div className="tbl-wrap short">
+            <table className="tbl">
+              <thead><tr><th>City</th><th>Searches</th><th>Change</th><th>Stars asked</th><th>Data</th></tr></thead>
+              <tbody>
+                {data.travel.hotels.map((h) => (
+                  <tr key={h.city}>
+                    <td><strong>{h.city}</strong></td>
+                    <td>{h.searches}</td>
+                    <td><Growth g={h.growth} /></td>
+                    <td className="nowrap">{Object.keys(h.stars).length ? Object.entries(h.stars).map(([s, n]) => `${s}★×${n}`).join(' ') : <span className="muted">any</span>}</td>
+                    <td><Coverage rate={h.found_rate} /></td>
+                  </tr>
+                ))}
+                {data.travel.hotels.length === 0 && <tr><td colSpan={5} className="muted">No hotel searches in this period yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {data.travel.trending_routes.length > 0 && (
+            <div className="kv-list">
+              <h3>Fastest-rising routes</h3>
+              {data.travel.trending_routes.map((r) => (
+                <div className="kv" key={`t-${r.type}-${r.origin}-${r.destination}`}>
+                  <span>{TYPE_ICON[r.type]} {r.origin} → {r.destination}</span><Growth g={r.growth} />
+                </div>
+              ))}
+            </div>
+          )}
         </Panel>
 
         <Panel title="Demand vs supply: product opportunities" sub="High demand where we have no or few packages">

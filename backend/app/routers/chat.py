@@ -108,6 +108,7 @@ def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
         packages=[p["id"] for p in result["packages"]],
         sources=[s["source"] for s in result["sources"]],
         answered=int(answered),
+        web_used=int(any(s.get("category") == "web" for s in result["sources"])),
     )
 
     reason = tagging.handover_reason(tags, answered)

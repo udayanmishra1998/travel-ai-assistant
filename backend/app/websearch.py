@@ -49,7 +49,7 @@ def should_search(question: str, retrieved: list[str], has_structured: bool, not
         return "fresh_info"
     if has_structured:
         return None
-    if not_offered and intent in ("destination_info", "visa", "flights_transport", "itinerary", "general", "recommendation"):
+    if not_offered and intent in ("destination_info", "visa", "flights_transport", "flights", "trains", "hotels", "itinerary", "general", "recommendation"):
         return "destination_not_in_our_data"
     if intent in ("destination_info", "visa", "flights_transport", "itinerary", "general") and coverage(question, retrieved) < 0.5:
         return "weak_local_match"

@@ -70,9 +70,29 @@ def connect():
         conn.close()
 
 
+# Columns added after the first release; added in place so existing databases keep their data.
+MIGRATIONS = {
+    "messages": {
+        "lookup_type": "TEXT",        # user turns: flight | train | hotel | flight,train
+        "origin": "TEXT",             # departure city, e.g. Delhi
+        "destination_place": "TEXT",  # route / hotel destination, e.g. Bali, Santorini, Japan
+        "hotel_stars": "INTEGER",
+        "lookup_found": "INTEGER",    # 1 = our data had matching rows, 0 = unmet demand
+        "web_used": "INTEGER",        # assistant turns: answered with web search results
+    }
+}
+
+
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
+        for table, cols in MIGRATIONS.items():
+            have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+            for col, typ in cols.items():
+                if col not in have:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_messages_created ON messages(created_at)")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_messages_lookup ON messages(lookup_type, created_at)")
 
 
 def ensure_conversation(conv_id: str, channel: str = "web"):

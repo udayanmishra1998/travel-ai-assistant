@@ -71,12 +71,28 @@ Built from the same tables by `app/analytics.py` (`GET /api/admin/dashboard?days
 - Daily conversations and leads, top destinations (offered vs not offered), intent breakdown
 - Demand vs supply opportunities, trending destinations, information gaps (unanswered / 👎 questions)
 - Enquiry funnel, channels, lead reasons, and a leads table whose status consultants can update
+- **Flights, trains & hotels demand**: searches by type with change vs the previous period, top routes (✈️/🚆, with whether our data covers them), departure cities, hotel demand by city and star level, fastest-rising routes, **unmet travel demand** (searches we had no schedules or hotels for, grouped by destination) and how many answers needed web search
+- The page **auto-refreshes every 30 seconds** while the tab is visible ("Live · updated …", plus a Refresh now button), so new chats appear without reloading
+
+### How travel demand is tracked
+Every customer message is tagged as it is saved (`tagging.tag_user_turn` → `schedules.travel_demand`), with no extra LLM call:
+
+| Column on `messages` | Example | Meaning |
+|---|---|---|
+| `lookup_type` | `flight`, `train`, `hotel`, `flight,train` | What they searched for ("how do I reach X" counts as both flight and train) |
+| `origin` | `Bengaluru` | Departure city (aliases normalised, e.g. Bangalore → Bengaluru, Bombay → Mumbai) |
+| `destination_place` | `Udaipur`, `Japan` | Route or hotel destination, including places we don't cover |
+| `hotel_stars` | `5` | Star level asked for |
+| `lookup_found` | `1` / `0` | Whether our sample schedules/hotels had matching rows. `0` = unmet demand |
+| `web_used` (assistant turns) | `1` | The answer used web search results |
+
+New columns are added to existing databases automatically at startup. Intents now separate **Flights**, **Trains**, **Hotels** and **Getting there & transfers**.
 
 ### Sample data
-The dashboard needs history, so `app/seed.py` generates fictional conversations and leads (ids start with `seed-`; real chats are never touched):
+The dashboard needs history, so `app/seed.py` generates fictional conversations and leads (ids start with `seed-`; real chats are never touched). About a third of sample chats include a flight, train or hotel search, some for places we don't cover, so the travel demand panels have data:
 ```bash
 cd backend
-.venv/bin/python -m app.seed            # 60 days, ~7 chats/day
+.venv/bin/python -m app.seed            # 60 days, ~9 chats/day
 ```
 To start clean, delete `backend/storage/app.db`.
 

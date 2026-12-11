@@ -51,6 +51,95 @@ def _period(c, since: str, until: str) -> dict:
     }
 
 
+TYPE_LABELS = {"flight": "Flight", "train": "Train", "hotel": "Hotel"}
+
+
+def _travel(c, s: str, p: str, e: str) -> dict:
+    """Demand for flights, trains, hotels and routes, from tagged customer messages."""
+    rows = c.execute(
+        "SELECT lookup_type, origin, destination_place, hotel_stars, lookup_found, created_at FROM messages "
+        "WHERE role='user' AND lookup_type IS NOT NULL AND created_at >= ? AND created_at < ?", (p, e)).fetchall()
+
+    mix, mix_prev = Counter(), Counter()
+    routes = defaultdict(lambda: {"cur": 0, "prev": 0, "found": 0})
+    hotels = defaultdict(lambda: {"cur": 0, "prev": 0, "found": 0, "stars": Counter()})
+    origins, unmet = Counter(), Counter()
+    for r in rows:
+        cur = r["created_at"] >= s
+        for t in (r["lookup_type"] or "").split(","):
+            if not t:
+                continue
+            (mix if cur else mix_prev)[t] += 1
+            if t in ("flight", "train") and r["destination_place"]:
+                key = (t, r["origin"] or "Any city", r["destination_place"])
+                routes[key]["cur" if cur else "prev"] += 1
+                if cur:
+                    routes[key]["found"] += r["lookup_found"] or 0
+                    if r["origin"]:
+                        origins[(r["origin"], t)] += 1
+            if t == "hotel" and r["destination_place"]:
+                h = hotels[r["destination_place"]]
+                h["cur" if cur else "prev"] += 1
+                if cur:
+                    h["found"] += r["lookup_found"] or 0
+                    if r["hotel_stars"]:
+                        h["stars"][r["hotel_stars"]] += 1
+            if cur and r["lookup_found"] == 0:
+                unmet[(t, r["origin"] or "", r["destination_place"] or "")] += 1
+
+    route_rows = [
+        {"type": TYPE_LABELS[t], "origin": o, "destination": d, "searches": v["cur"], "previous": v["prev"],
+         "growth": _delta(v["cur"], v["prev"]), "found_rate": _pct(v["found"], v["cur"])}
+        for (t, o, d), v in routes.items() if v["cur"]
+    ]
+    route_rows.sort(key=lambda x: -x["searches"])
+    trending_routes = sorted([x for x in route_rows if x["previous"] >= 2 and x["searches"] >= 4 and (x["growth"] or 0) > 0],
+                             key=lambda x: -x["growth"])[:5]
+
+    hotel_rows = [
+        {"city": city, "searches": v["cur"], "previous": v["prev"], "growth": _delta(v["cur"], v["prev"]),
+         "found_rate": _pct(v["found"], v["cur"]), "stars": {str(k): n for k, n in sorted(v["stars"].items())}}
+        for city, v in hotels.items() if v["cur"]
+    ]
+    hotel_rows.sort(key=lambda x: -x["searches"])
+
+    dep = defaultdict(lambda: {"flight": 0, "train": 0})
+    for (o, t), n in origins.items():
+        dep[o][t] += n
+    departure = sorted(({"city": o, **v, "total": v["flight"] + v["train"]} for o, v in dep.items()), key=lambda x: -x["total"])
+
+    unmet_rows = [
+        {"type": TYPE_LABELS.get(t, t), "origin": o, "destination": d, "searches": n,
+         "label": (f"{o} → {d}" if o and t != "hotel" else f"Hotels in {d}" if t == "hotel" else f"Any city → {d}")}
+        for (t, o, d), n in unmet.most_common(8) if d
+    ]
+
+    # Unmet demand rolled up by destination (a destination asked about from many cities still stands out)
+    by_dest = defaultdict(lambda: Counter())
+    for (t, _o, d), n in unmet.items():
+        if d:
+            by_dest[d][TYPE_LABELS.get(t, t)] += n
+    unmet_destinations = sorted(
+        ({"destination": d, "searches": sum(cnt.values()), "by_type": dict(cnt)} for d, cnt in by_dest.items()),
+        key=lambda x: -x["searches"])[:8]
+
+    web = c.execute(
+        "SELECT COUNT(*) n, SUM(web_used=1) w FROM messages WHERE role='assistant' AND created_at >= ? AND created_at < ?", (s, e)).fetchone()
+
+    return {
+        "mix": [{"type": TYPE_LABELS[t], "searches": mix[t], "previous": mix_prev[t], "growth": _delta(mix[t], mix_prev[t])}
+                for t in ("flight", "train", "hotel")],
+        "routes": route_rows[:12],
+        "trending_routes": trending_routes,
+        "hotels": hotel_rows[:10],
+        "departure_cities": departure[:8],
+        "unmet": unmet_rows,
+        "unmet_destinations": unmet_destinations,
+        "web_searches": web["w"] or 0,
+        "web_share": _pct(web["w"] or 0, web["n"] or 0),
+    }
+
+
 def dashboard(days: int = 30) -> dict:
     end = datetime.now(timezone.utc) + timedelta(minutes=1)
     since = end - timedelta(days=days)
@@ -166,7 +255,10 @@ def dashboard(days: int = 30) -> dict:
         leads = [dict(r) | {"reason_label": HANDOVER_LABELS.get(r["reason"], r["reason"])} for r in
                  c.execute("SELECT * FROM leads WHERE created_at >= ? ORDER BY created_at DESC LIMIT 100", (s,))]
 
+        travel = _travel(c, s, p, e)
+
     return {
+        "travel": travel,
         "days": days,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "cost_per_contact_inr": COST_PER_CONTACT_INR,
@@ -181,11 +273,11 @@ def dashboard(days: int = 30) -> dict:
         "channels": channels,
         "lead_reasons": lead_reasons,
         "leads": leads,
-        "insights": _insights(cur, destinations, opportunities, trending, gaps, intent_rows),
+        "insights": _insights(cur, destinations, opportunities, trending, gaps, intent_rows, travel),
     }
 
 
-def _insights(cur, destinations, opportunities, trending, gaps, intents) -> list[str]:
+def _insights(cur, destinations, opportunities, trending, gaps, intents, travel) -> list[str]:
     out = []
     o = next((x for x in opportunities if x["type"] == "New package"), None)
     if o:
@@ -193,6 +285,13 @@ def _insights(cur, destinations, opportunities, trending, gaps, intents) -> list
     if trending:
         t = trending[0]
         out.append(f"Interest in **{t['destination']}** is up {t['growth']:.0f}% versus the previous period.")
+    if travel["unmet_destinations"]:
+        u = travel["unmet_destinations"][0]
+        kinds = ", ".join(f"{n} {k.lower()}" for k, n in u["by_type"].items())
+        out.append(f"**{u['destination']}** had {u['searches']} flight/train/hotel searches we couldn't serve ({kinds}). Consider adding supply or a partner.")
+    if travel["trending_routes"]:
+        r = travel["trending_routes"][0]
+        out.append(f"Fastest-rising route: **{r['origin']} → {r['destination']}** ({r['type'].lower()}s) up {r['growth']:.0f}%.")
     if gaps:
         out.append(f"Top unanswered question: “{gaps[0]['question']}” ({gaps[0]['count']}×). Add it to the FAQ.")
     if cur["deflection_rate"] is not None:

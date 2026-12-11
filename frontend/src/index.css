@@ -136,3 +136,19 @@ button.consult { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412;
 
 .source.web { text-transform: none; color: #1b64be; text-decoration: none; background: #e8f1fc; }
 .source.web:hover { text-decoration: underline; }
+
+/* travel demand + live */
+.section-head { margin-top: 8px; }
+.section-head h2 { font-size: 18px; }
+.section-head p { margin: 2px 0 0; font-size: 13px; }
+.travel-mix { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.tag.ok { background: #e7f6ec; color: #13692a; }
+.tbl-wrap.short { max-height: 340px; }
+.kv-list { border-top: 1px solid #f3f4f6; padding-top: 8px; }
+.small-inline { font-size: 11px; }
+.live { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; margin-top: 2px !important; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #0aac23; display: inline-block; }
+.dot.busy { background: #f2a600; }
+button.link { background: none; border: 0; color: #0f766e; cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline; }
+button.link:disabled { opacity: .5; }
+@media (max-width: 900px) { .travel-mix { grid-template-columns: repeat(2, 1fr); } }

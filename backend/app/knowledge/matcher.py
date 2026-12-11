@@ -38,6 +38,10 @@ NOT_OFFERED = [
     "South Korea", "Korea", "China", "Cambodia", "Philippines", "Kashmir", "Ladakh", "Leh", "Goa",
     "Himachal", "Manali", "Shimla", "Sikkim", "Darjeeling", "Meghalaya", "Uttarakhand", "Rishikesh", "Ooty",
     "Coorg", "Lakshadweep", "Azerbaijan", "Georgia", "Kazakhstan", "Uzbekistan", "Oman", "Jordan", "Russia",
+    # cities, so route and hotel searches for them are captured as unmet demand
+    "Tokyo", "Kyoto", "Osaka", "Colombo", "Kathmandu", "Istanbul", "Cappadocia", "Sydney", "Melbourne",
+    "Seoul", "Paro", "Thimphu", "Srinagar", "Gulmarg", "Baku", "Tbilisi", "Almaty", "Cairo", "Nairobi", "Cape Town",
+    "Barcelona", "Madrid", "Lisbon", "Amsterdam", "Prague", "Vienna", "Reykjavik", "New York", "Toronto",
 ]
 
 
