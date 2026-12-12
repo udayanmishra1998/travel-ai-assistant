@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import analytics, db, pricing
+from .. import analytics, db, governance, pricing
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -51,3 +51,23 @@ async def pricing_decide(package_id: str, body: PriceDecision):
         raise HTTPException(404, "Package not found") from None
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+
+
+# ---------------- content governance ----------------
+
+@router.get("/documents")
+async def documents():
+    return governance.list_documents()
+
+
+class DocumentStatus(BaseModel):
+    source: str = Field(min_length=3, max_length=300)
+    status: Literal["draft", "approved", "retired"]
+
+
+@router.post("/documents/status")
+async def set_document_status(body: DocumentStatus):
+    doc = governance.set_status(body.source, body.status)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    return doc

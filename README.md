@@ -82,6 +82,13 @@ Every flight, train, bus, stay and package card has **Request booking**, which o
 - **Guardrails**: prompt-injection attempts ("ignore previous instructions", "system prompt") and clearly non-travel requests (code, maths, stocks, recipes…) get a fixed polite reply before the model runs. Travel questions that happen to use those words ("symptoms of altitude sickness in Ladakh") still go through.
 - **Leads** store a conversation summary for the consultant (destinations, preferences, packages shown, quotes, recent questions), built from the per-turn tags with no extra model call; it's shown under each lead on `/admin`. The form's destination is pre-filled from the latest message, not every place mentioned.
 
+## Live data refresh and content governance
+- **Edits show up without a restart** (`app/sync.py`). A background task checks `data/` every 5 seconds, and every chat turn checks before answering:
+  - Structured files (`packages_master.csv`, the offers sheet, the visa table, schedules, itineraries, photos) are re-read as soon as they change. Saving a new price in `packages_master.csv` shows in the next answer (tested: under a second).
+  - Documents (PDF, DOCX, XLSX, TXT) are **re-indexed per file**: only added or changed files are parsed and embedded; removed files' chunks are dropped. `.venv/bin/python -m app.ingest` still rebuilds everything.
+- **Content governance** (`app/governance.py`, "Knowledge content" panel on `/admin`): every indexed document has a status (**draft / approved / retired**) and a version. **Only approved documents are searched.** Existing documents were approved at setup; files added later arrive as drafts until approved; an edited file keeps its status and gets the next version; a deleted file is retired. Status changes and file changes are logged (`document_history`).
+- Governance covers the text documents the assistant searches. Tables that code reads directly (package prices, schedules, the offers sheet used for quotes) are not gated by status.
+
 ## Conversation memory
 The browser keeps the conversation id, so a reload restores the chat (`GET /api/conversations/{id}`). Each turn the server rebuilds the model context from the database: the last `HISTORY_MESSAGES` (default 20) messages.
 

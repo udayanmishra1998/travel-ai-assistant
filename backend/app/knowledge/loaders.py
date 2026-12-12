@@ -77,16 +77,24 @@ SKIP = {
 }
 
 
-def load_documents(data_dir: Path) -> list[Doc]:
-    docs = []
+def indexable_files(data_dir: Path) -> dict[str, Path]:
+    """Files the text index covers, keyed by path relative to data/."""
+    out = {}
     for path in sorted(data_dir.rglob("*")):
         rel = path.relative_to(data_dir).as_posix()
-        loader = LOADERS.get(path.suffix.lower())
-        if not path.is_file() or loader is None or rel in SKIP:
-            continue
-        text = loader(path)
-        text = "\n".join(l for l in text.splitlines() if SAMPLE_FOOTER not in l and l.strip())
-        if text.strip():
-            category = rel.split("/")[0] if "/" in rel else "general"
-            docs.append(Doc(source=rel, category=category, title=path.stem.replace("_", " "), text=text))
-    return docs
+        if path.is_file() and path.suffix.lower() in LOADERS and rel not in SKIP and not rel.startswith("media/"):
+            out[rel] = path
+    return out
+
+
+def load_file(path: Path, rel: str) -> Doc | None:
+    text = LOADERS[path.suffix.lower()](path)
+    text = "\n".join(l for l in text.splitlines() if SAMPLE_FOOTER not in l and l.strip())
+    if not text.strip():
+        return None
+    category = rel.split("/")[0] if "/" in rel else "general"
+    return Doc(source=rel, category=category, title=path.stem.replace("_", " "), text=text)
+
+
+def load_documents(data_dir: Path) -> list[Doc]:
+    return [d for rel, path in indexable_files(data_dir).items() if (d := load_file(path, rel))]

@@ -30,8 +30,11 @@ async def build() -> Index:
         print(f"Embedding model '{s.ollama_embed_model}' not found in Ollama: keyword search only.")
         print(f"  To enable semantic search: ollama pull {s.ollama_embed_model}  then re-run ingest.")
 
-    index = Index(chunks, vectors, model)
+    files = {d.source: (s.data_dir / d.source).stat().st_mtime for d in docs}
+    index = Index(chunks, vectors, model, files)
     index.save()
+    from .sync import _record
+    _record(index, set(), set())  # register documents for governance (existing ones are approved on first run)
     print(f"Saved index to {s.vector_dir}")
     return index
 

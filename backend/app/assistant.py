@@ -7,7 +7,7 @@ import re
 import numpy as np
 from urllib.parse import urlparse
 
-from . import llm
+from . import governance, llm, sync
 from . import db, pricing
 from .knowledge import quotes, rich
 from .knowledge.catalogue import packages_for_destination
@@ -149,6 +149,12 @@ def reload_index():
     _index = Index.load()
 
 
+def set_index(index: Index | None) -> None:
+    """Swap in an updated index (the background sync re-indexes changed files)."""
+    global _index
+    _index = index
+
+
 # Everyday phrasing -> the words our policy documents use. Added to the search query only.
 QUERY_SYNONYMS = [
     (re.compile(r"\b(call(ing)? off|back(ing)? out|drop(ping)? out|can'?t (go|travel|make it)|not able to (go|travel))\b", re.I), "cancellation charges"),
@@ -176,7 +182,7 @@ async def _retrieve(query: str, k: int = 5):
             qvec = np.array((await llm.embed(["search_query: " + query]))[0], dtype=np.float32)  # nomic task prefix
         except Exception:  # noqa: BLE001  fall back to keywords
             qvec = None
-    return index.search(query, qvec, k=k)
+    return index.search(query, qvec, k=k, allowed=governance.approved_sources())  # approved content only
 
 
 def _tidy(text: str) -> str:
@@ -247,7 +253,9 @@ SLAB_RE = re.compile(r"-\s*(?:More than (\d+)|(\d+) to (\d+)|(\d+) days or fewer
 def _cancellation_slabs() -> list[tuple[int, int, int]]:
     """(min_days, max_days, pct) parsed from the cancellation policy document."""
     index = get_index()
-    text = next((c.text for c in (index.chunks if index else []) if "cancellation_policy" in c.source), "")
+    allowed = governance.approved_sources()
+    text = next((c.text for c in (index.chunks if index else [])
+                 if "cancellation_policy" in c.source and (allowed is None or c.source in allowed)), "")
     out = []
     for more, lo, hi, fewer, pct in SLAB_RE.findall(text):
         if more:
@@ -279,6 +287,7 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
     Context, in order of trust: package matcher and schedule/hotel lookups (exact,
     computed in code) > retrieved company documents > web results (fallback only).
     """
+    sync.refresh_structured()  # a saved price/offer/schedule edit shows in this very answer
     user_turns = [m["content"] for m in messages if m["role"] == "user"]
     question = user_turns[-1] if user_turns else ""
     query = " ".join(user_turns[-2:])  # last two turns keep follow-ups in context

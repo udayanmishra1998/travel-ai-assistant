@@ -52,8 +52,10 @@ def chunk_docs(docs: list[Doc], max_chars: int = 1200, overlap: int = 150) -> li
 
 
 class Index:
-    def __init__(self, chunks: list[Chunk], vectors: np.ndarray | None, embed_model: str | None):
+    def __init__(self, chunks: list[Chunk], vectors: np.ndarray | None, embed_model: str | None,
+                 files: dict[str, float] | None = None):
         self.chunks = chunks
+        self.files = files or {}  # source -> mtime when indexed, so only changed files are re-indexed
         self.vectors = vectors
         self.embed_model = embed_model
         self._tokens = [tokenize(c.text) for c in chunks]
@@ -69,7 +71,8 @@ class Index:
 
     def save(self):
         meta, vec = self._paths()
-        meta.write_text(json.dumps({"embed_model": self.embed_model, "chunks": [asdict(c) for c in self.chunks]}))
+        meta.write_text(json.dumps({"embed_model": self.embed_model, "files": self.files,
+                                    "chunks": [asdict(c) for c in self.chunks]}))
         if self.vectors is not None:
             np.save(vec, self.vectors)
         elif vec.exists():
@@ -82,7 +85,7 @@ class Index:
             return None
         data = json.loads(meta.read_text())
         vectors = np.load(vec) if vec.exists() else None
-        return cls([Chunk(**c) for c in data["chunks"]], vectors, data.get("embed_model"))
+        return cls([Chunk(**c) for c in data["chunks"]], vectors, data.get("embed_model"), data.get("files"))
 
     # ---------- search ----------
     def _bm25(self, query: str, k1=1.5, b=0.75) -> np.ndarray:
@@ -97,7 +100,9 @@ class Index:
                     scores[i] += idf * tf[t] * (k1 + 1) / (tf[t] + k1 * (1 - b + b * len(toks) / self._avgdl))
         return scores
 
-    def search(self, query: str, query_vec: np.ndarray | None = None, k: int = 5) -> list[tuple[Chunk, float]]:
+    def search(self, query: str, query_vec: np.ndarray | None = None, k: int = 5,
+               allowed: set[str] | None = None) -> list[tuple[Chunk, float]]:
+        """Top-k chunks; `allowed` limits results to those sources (approved content only)."""
         kw = self._bm25(query)
         if kw.max() > 0:
             kw = kw / kw.max()
@@ -106,5 +111,7 @@ class Index:
             v = self.vectors / (np.linalg.norm(self.vectors, axis=1, keepdims=True) + 1e-9)
             cos = v @ (query_vec / (np.linalg.norm(query_vec) + 1e-9))
             score = 0.35 * kw + 0.65 * cos
+        if allowed is not None:
+            score = np.where([c.source in allowed for c in self.chunks], score, 0.0)
         top = np.argsort(-score)[:k]
         return [(self.chunks[i], float(score[i])) for i in top if score[i] > 0]

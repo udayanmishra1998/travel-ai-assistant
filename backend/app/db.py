@@ -78,6 +78,25 @@ CREATE TABLE IF NOT EXISTS price_quotes (
     expires_at TEXT NOT NULL,
     PRIMARY KEY (conversation_id, package_id)
 );
+-- Content governance: one row per indexed document. Only 'approved' documents are searchable.
+CREATE TABLE IF NOT EXISTS documents (
+    source TEXT PRIMARY KEY,                 -- path under data/, e.g. policies/refund_policy.pdf
+    title TEXT,
+    category TEXT,
+    status TEXT NOT NULL DEFAULT 'draft',    -- draft | approved | retired
+    version INTEGER NOT NULL DEFAULT 1,      -- +1 each time the file changes
+    chunks INTEGER NOT NULL DEFAULT 0,
+    file_updated_at TEXT,                    -- when the file content last changed (as seen by the indexer)
+    status_changed_at TEXT,
+    note TEXT
+);
+CREATE TABLE IF NOT EXISTS document_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    event TEXT NOT NULL,                     -- added | changed | removed | approved | draft | retired
+    version INTEGER,
+    created_at TEXT NOT NULL
+);
 """
 
 

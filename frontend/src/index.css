@@ -312,3 +312,21 @@ button.link:disabled { opacity: .5; }
 .tbl.leads tr.lead-summary pre { white-space: pre-wrap; font-family: inherit; margin: 6px 0 2px; color: #374151; }
 .rc-offers .small, .rc-notes.small { margin: 2px 0 0; }
 .rc-notes.small { margin: 4px 0 10px; }
+
+/* knowledge content governance */
+.doc-filters { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+.doc-filters button { border: 1px solid #d1d5db; background: #fff; border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+.doc-filters button.on { background: #0f766e; border-color: #0f766e; color: #fff; }
+.tbl.docs .small-plain { font-size: 11px; }
+.doc-status { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; text-transform: capitalize; }
+.doc-status.approved { background: #e7f6ec; color: #13692a; }
+.doc-status.draft { background: #fef3c7; color: #92400e; }
+.doc-status.retired { background: #f3f4f6; color: #6b7280; }
+.tbl.docs tr.doc-retired td { color: #9ca3af; }
+.doc-actions button { font-size: 12px; padding: 3px 10px; margin-right: 4px; border-radius: 6px; border: 1px solid #0f766e;
+  background: #fff; color: #0f766e; cursor: pointer; }
+.doc-actions button.ghost { border-color: #d1d5db; color: #6b7280; }
+.doc-actions button:disabled { opacity: .5; cursor: default; }
+.doc-history { margin-top: 10px; font-size: 12px; }
+.doc-history summary { cursor: pointer; color: #0f766e; }
+.doc-history ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }

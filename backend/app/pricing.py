@@ -61,6 +61,8 @@ def priced_packages(conversation_id: str | None = None) -> dict[str, dict]:
     Adds base_price, price_change_pct (live adjustment) and held_until (if a held
     quote applies). `price` is what to quote.
     """
+    from . import sync
+    sync.refresh_structured()  # pick up a saved edit to packages_master.csv immediately
     adj, held = adjustments(), _held(conversation_id)
     out = {}
     for p in load_packages():
