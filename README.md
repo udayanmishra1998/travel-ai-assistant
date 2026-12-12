@@ -112,3 +112,9 @@ To start clean, delete `backend/storage/app.db`.
 
 ## Changing the model
 Edit `OLLAMA_CHAT_MODEL` in `backend/.env` (any model from `ollama list`) and restart the backend.
+
+## Greetings and tone
+- A message that is only a greeting or "what can you do?" ("Hi", "Hello Whatsup", "namaste 🙏", "who are you") gets a fixed welcome listing what Wanda can help with: packages, comparisons, visas, flights/trains/hotels, policies and offers, and a consultant callback. No package cards, no questions about the trip yet. A thank-you gets a short "You're welcome". Both are instant, with no LLM call (`assistant.canned_reply`).
+- The system prompt tells the model to answer the question first, greet only in its first reply, ask at most one clarifying question and only when needed, and add package cards only when it actually recommends packages.
+- Replies are tidied before display (blank lines between bullets removed), and assistant markdown renders without `pre-wrap`, so lists stay compact.
+

@@ -17,6 +17,58 @@ from .knowledge.schedules import lookup as lookup_schedules
 PKG_RE = re.compile(r"PKG-[A-Z]{2}-\d{3}")
 PACKAGES_LINE_RE = re.compile(r"^\s*PACKAGES:\s*(.*)$", re.MULTILINE | re.IGNORECASE)
 
+# ---------------- greetings ----------------
+# Pure greetings / "what can you do" get a fixed, capability-led welcome: instant,
+# always accurate, and never a sales pitch before we know what the customer wants.
+_GREET = (r"hi+|hello+|hey+|hiya|namaste|namaskar|hola|yo|sup|howdy|greetings|good (morning|afternoon|evening|day)|"
+          r"wh?at'?s+ ?up+|wassup|whatsapp|how are (you|u)|how r u|how('?s| is) it going")
+_ABOUT = (r"who are (you|u)|what (can|do) (you|u) do|what can (you|u) help( me)? with|how can (you|u) help( me)?|"
+          r"what are (your|ur) (capabilities|features|services)|help|start|menu|options")
+_FILLER = r"(there|wanda|team|bot|buddy|friend|all|everyone|guys|again|sir|madam|ma'?am|please|pls|thanks|thank you)"
+GREETING_RE = re.compile(
+    rf"^\s*((({_GREET}|{_ABOUT})(\s+{_FILLER})*)[\s!.,?:;\-]*)+$", re.IGNORECASE)
+
+WELCOME = """Hi! 👋 I'm Wanda, the virtual holiday advisor at Wanderly Holidays. Here's how I can help:
+
+- 🌴 **Find a holiday package** that suits your budget, dates and who's travelling: honeymoon, family or friends
+- ⚖️ **Compare packages** side by side: prices, inclusions, day-by-day itineraries and the best time to go
+- 🛂 **Visas & documents**: what you need for Schengen, Dubai, Bali and our other destinations
+- ✈️ **Flights, trains & hotels**: schedules, fares and hotel options for the places we cover
+- 📄 **Policies & offers**: cancellation, refunds, payment options and current deals
+- 📞 **Talk to a consultant**: I can arrange a callback whenever you like
+
+What would you like to start with? You can ask in your own words, for example *"Honeymoon in Bali under ₹1 lakh"* or *"Do I need a visa for Dubai?"*"""
+
+
+THANKS_RE = re.compile(r"^\s*((thanks?|thank (you|u)|thx|ty|cheers)"
+                       r"(\s+(so much|a lot|wanda|again))*[\s!.,]*)+$", re.IGNORECASE)
+THANKS_REPLY = ("You're welcome! 😊 Is there anything else I can help with: a package, a visa question, "
+                "flights and hotels, or a callback from a consultant?")
+
+
+def is_thanks(text: str) -> bool:
+    plain = re.sub(r"[^\w\s'?!.,]", " ", text)
+    return len(text) <= 60 and bool(plain.strip()) and bool(THANKS_RE.match(plain))
+
+
+def canned_reply(text: str) -> str | None:
+    """Fixed replies for greetings and thanks: instant and always on-message."""
+    if is_greeting(text):
+        return WELCOME
+    if is_thanks(text):
+        return THANKS_REPLY
+    return None
+
+
+def is_greeting(text: str) -> bool:
+    plain = re.sub(r"[^\w\s'?!.,:;-]", " ", text)  # ignore emoji like 👋 🙏
+    return len(text) <= 80 and bool(plain.strip()) and bool(GREETING_RE.match(plain))
+
+
+def _canned_result(reply: str) -> dict:
+    return {"reply": reply, "packages": [], "sources": []}
+
+
 SYSTEM_PROMPT = """You are "Wanda", the virtual holiday advisor of Wanderly Holidays, an Indian travel company.
 Talk like a warm, helpful human travel consultant. Keep replies concise (under 150 words unless comparing), use short paragraphs or bullets.
 
@@ -25,14 +77,18 @@ RULES
 - Prices are in INR per person on twin sharing. Quote them exactly as in the catalogue, formatted like ₹89,000.
 - For visa, policy, FAQ, itinerary or destination questions, answer from the KNOWLEDGE excerpts. If the answer is not there, say you don't have that detail and offer to connect them with a travel consultant.
 - If a customer asks for a destination we don't offer, say so honestly and suggest the closest packages we do have.
-- To recommend well, ask about budget, travel month, who is travelling and interests if you don't know them yet (one or two questions at a time).
+- Say hello only in your first reply of a conversation; later replies go straight to the answer (no "Hello!" or "Hi!").
+- Answer what the customer actually asked first. Do not open with a list of questions about their trip.
+- If the customer only greets you, makes small talk or asks what you can do, greet them warmly and briefly explain what you can help with (finding packages for their budget and dates, comparing packages, visas and documents, flights/trains/hotels, policies and offers, a callback from a consultant), then ask what they'd like to start with. Do not recommend or list any packages in that reply.
+- Only when the customer wants a recommendation and key details are missing, ask ONE short question (budget, travel month or who is travelling), after suggesting something useful if you can.
 - When comparing packages, use a short markdown table (price, duration, best season, key inclusions, visa).
 - For flights, trains and hotels, use the LOOKUP RESULTS rows: quote times, fares and hotel rates exactly, list at most 4 options, and say a consultant confirms live availability and books. Never invent flight numbers, timings or hotels.
 - If WEB RESULTS are given, you may use them for general travel information and name the website; never use them for our prices or policies.
 - Stay on travel topics. Politely decline unrelated requests.
-- At the very end of every reply that mentions specific packages, add one line exactly like:
+- Format: short paragraphs; bullet lists with no blank lines between bullets.
+- Only when your reply recommends or describes specific packages, add at the very end one line exactly like:
 PACKAGES: PKG-XX-000, PKG-XX-000
-listing the package_ids you mentioned (max 3). Omit the line if no package is mentioned.
+listing the package_ids you mentioned (max 3). Omit the line otherwise (greetings, visa, policy, flight, train or hotel answers).
 
 PACKAGE CATALOGUE
 {catalogue}
@@ -69,6 +125,21 @@ async def _retrieve(query: str, k: int = 5):
     return index.search(query, qvec, k=k)
 
 
+def _tidy(text: str) -> str:
+    """Collapse the extra blank lines small models emit, so lists render compactly."""
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    item = re.compile(r"^\s*(?:[-*•]|\d+\.)\s")
+    lines = text.split("\n")
+    out = []
+    for i, line in enumerate(lines):
+        # drop a blank line sitting between two list items -> tight list
+        if not line.strip() and out and item.match(out[-1]) and i + 1 < len(lines) and item.match(lines[i + 1]):
+            continue
+        out.append(line)
+    return "\n".join(out).strip()
+
+
 def _extract_packages(text: str) -> tuple[str, list[str]]:
     ids: list[str] = []
     m = PACKAGES_LINE_RE.search(text)
@@ -81,6 +152,9 @@ def _extract_packages(text: str) -> tuple[str, list[str]]:
     text = re.sub(r"\s*\(?\[?" + PKG_RE.pattern + r"\]?\)?", "", text)
     text = re.sub(r"\*\*\s*\*\*:?\s*", "", text)   # empty bold left behind, e.g. "**PKG-..**:"
     text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
+    text = re.sub(r"\*\*\s*\(([^()*\n]+)\)\s*\*\*", r"**\1**", text)  # "**PKG-.. (Name)**" -> "**Name**"
+    text = re.sub(r"\*\*\s+([^*\n]+?)\*\*", r"**\1**", text)
+    text = _tidy(text)
     seen, out = set(), []
     for i in ids:
         if i not in seen and get_package(i):
@@ -141,7 +215,13 @@ def _finish(raw: str, hits: list, conversation_id: str | None = None) -> dict:
     return {"reply": reply, "packages": [priced[i] for i in pkg_ids if i in priced], "sources": hits[:4]}
 
 
+def _last_user(messages: list[dict]) -> str:
+    return next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+
+
 async def answer(messages: list[dict], conversation_id: str | None = None) -> dict:
+    if reply := canned_reply(_last_user(messages)):
+        return _canned_result(reply)
     model_input, sources = await _prepare(messages, conversation_id=conversation_id)
     return _finish(await llm.chat(model_input), sources, conversation_id)
 
@@ -198,6 +278,12 @@ class StreamCleaner:
 
 async def answer_stream(messages: list[dict], conversation_id: str | None = None):
     """Yield ("status", text) while preparing, ("token", text) while generating, then ("done", result)."""
+    if reply := canned_reply(_last_user(messages)):
+        for i in range(0, len(reply), 24):  # stream it so it feels like the normal reply
+            yield "token", reply[i:i + 24]
+            await asyncio.sleep(0.01)
+        yield "done", _canned_result(reply)
+        return
     statuses: asyncio.Queue[str] = asyncio.Queue()
     prep = asyncio.create_task(_prepare(messages, on_status=statuses.put, conversation_id=conversation_id))
     while not prep.done():

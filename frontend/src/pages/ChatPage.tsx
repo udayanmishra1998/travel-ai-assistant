@@ -243,7 +243,10 @@ export default function ChatPage() {
         {!restoring && messages.length === 0 && (
           <div className="welcome">
             <h1>Hi, I'm Wanda 👋</h1>
-            <p className="muted">Your holiday advisor. Ask me about packages, prices, visas, itineraries or policies.</p>
+            <p className="muted">
+              Your holiday advisor at Wanderly Holidays. I can find a package for your budget and dates, compare trips, explain
+              visas, look up flights, trains and hotels, and connect you with a consultant.
+            </p>
             <div className="chips">
               {STARTERS.map((s) => (
                 <button key={s} className="chip" onClick={() => send(s)}>
@@ -262,7 +265,7 @@ export default function ChatPage() {
                   <span>.</span><span>.</span><span>.</span>
                 </span>
               ) : m.role === 'assistant' ? (
-                <div className={m.streaming ? 'streaming' : undefined}>
+                <div className={m.streaming ? 'md streaming' : 'md'}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
                 </div>
               ) : (
