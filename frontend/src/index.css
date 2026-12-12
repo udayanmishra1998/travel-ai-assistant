@@ -293,3 +293,22 @@ button.link:disabled { opacity: .5; }
   .rc-checklist { columns: 1; }
   .rc-it-foot { grid-template-columns: 1fr; }
 }
+
+/* price quote card */
+.rc-quote-tbl { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 10px; }
+.rc-quote-tbl td { padding: 6px 0; border-bottom: 1px solid #eef0f2; }
+.rc-quote-tbl td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rc-quote-tbl tr.disc td { color: #0f7a3d; }
+.rc-quote-tbl tr.disc small { color: #6b7280; }
+.rc-quote-tbl tr.total td { font-weight: 700; font-size: 16px; color: #0b3d38; border-bottom: none; padding-top: 10px; }
+.rc-quote-tbl tr.per td { text-align: right; color: #6b7280; font-size: 12px; border-bottom: none; padding-top: 0; }
+.rc-offers h5 { margin: 6px 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
+.rc-offers ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.rc-notes { margin: 4px 0 10px; padding-left: 18px; }
+/* admin lead summary */
+.tbl.leads tr.has-summary td { border-bottom: none; }
+.tbl.leads tr.lead-summary details { font-size: 12px; }
+.tbl.leads tr.lead-summary summary { cursor: pointer; color: #0f766e; }
+.tbl.leads tr.lead-summary pre { white-space: pre-wrap; font-family: inherit; margin: 6px 0 2px; color: #374151; }
+.rc-offers .small, .rc-notes.small { margin: 2px 0 0; }
+.rc-notes.small { margin: 4px 0 10px; }

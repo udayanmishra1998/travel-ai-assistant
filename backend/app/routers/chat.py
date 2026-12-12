@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import assistant, db, pricing, tagging
 from ..config import get_settings
+from ..knowledge.catalogue import load_packages
 from ..knowledge.matcher import MONTHS
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -131,7 +132,8 @@ def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
             "reason": reason,
             "message": HANDOVER_TEXT[reason],
             "prefill": {
-                "destination": ", ".join(prof["destinations"] or pkg_dest),
+                "destination": (tags.get("destinations") or tags.get("not_offered") or pkg_dest
+                                or prof["destinations"][-1:] or [""])[0],
                 "travel_month": MONTHS[prof["travel_month"] - 1].title() if prof["travel_month"] else "",
                 "budget": prof["budget"],
             },
@@ -189,6 +191,49 @@ class LeadRequest(BaseModel):
         return v.strip() if v else None
 
 
+KIND_LABELS = {"flights": "flights", "trains": "trains", "buses": "buses", "stays": "stays", "visa": "visa checklist",
+               "compare": "package comparison", "itinerary": "itinerary", "quote": "price quote", "web": "web search"}
+
+
+def conversation_summary(conv_id: str) -> str | None:
+    """Short brief for the consultant, built from what was logged per turn (no extra model call)."""
+    msgs = db.recent_messages(conv_id, 40)
+    if not msgs:
+        return None
+    prof = db.conversation_profile(conv_id)
+    names = {p["id"]: p["name"] for p in load_packages()}
+    shown, looked, quoted = [], [], []
+    for m in msgs:
+        if m["role"] != "assistant":
+            continue
+        for pid in m.get("packages") or []:
+            if names.get(pid) and names[pid] not in shown:
+                shown.append(names[pid])
+        for r in m.get("results") or []:
+            label = KIND_LABELS.get(r.get("kind"), r.get("kind"))
+            if r.get("kind") == "quote":
+                quoted.append(f"{r['package']['name']}: ₹{r['total']:,} for {r['adults']} adult(s)"
+                              + (f" incl. {r['discount']['title']}" if r.get("discount") else ""))
+            elif label and label not in looked:
+                looked.append(label)
+    questions = [m["content"].strip().replace("\n", " ")[:120] for m in msgs if m["role"] == "user"][-4:]
+    parts = []
+    if prof["destinations"]:
+        parts.append("Interested in: " + ", ".join(prof["destinations"]))
+    prefs = [x for x in (prof.get("trip_type"), MONTHS[prof["travel_month"] - 1].title() if prof.get("travel_month") else None,
+                         f"budget ₹{prof['budget']:,} pp" if prof.get("budget") else None) if x]
+    if prefs:
+        parts.append("Preferences: " + ", ".join(prefs))
+    if shown:
+        parts.append("Packages shown: " + ", ".join(shown[:5]))
+    if quoted:
+        parts.append("Quotes: " + "; ".join(quoted[-3:]))
+    if looked:
+        parts.append("Also looked at: " + ", ".join(looked))
+    parts.append(f"{sum(m['role'] == 'user' for m in msgs)} messages. Recent questions: " + " | ".join(questions))
+    return "\n".join(parts)
+
+
 @router.post("/leads")
 async def create_lead(req: LeadRequest):
     prof = db.conversation_profile(req.conversation_id) if req.conversation_id else {}
@@ -196,6 +241,7 @@ async def create_lead(req: LeadRequest):
     if not data["budget"] and prof.get("budget"):
         data["budget"] = prof["budget"]
     score = tagging.intent_score({**prof, "budget": data["budget"]}, req.reason, bool(req.email), req.travellers)
+    data["summary"] = conversation_summary(req.conversation_id) if req.conversation_id else None
     lead_id = db.add_lead(**data, intent_score=score)
     return {"id": lead_id, "intent_score": score}
 

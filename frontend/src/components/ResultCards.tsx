@@ -66,6 +66,14 @@ type Itinerary = {
   days: { day: number; title: string; details: string; photo?: Photo | null }[]; hotels: string[]; departures: string[]
 }
 type Web = { id: string; title: string; url: string; site: string; snippet: string }
+type Offer = { id: string; title: string; benefit: string; conditions: string; window: string
+  status: 'active' | 'upcoming' | 'expired'; saving: number; applies: boolean; why: string }
+type Quote = {
+  package: { id: string; name: string; destination: string; nights: number; days: number; photo?: Photo | null; image: string }
+  adults: number; children: number; assumed: boolean; lines: { label: string; amount: number }[]; subtotal: number
+  discount: { title: string; amount: number; conditions: string; why: string } | null
+  total: number; per_adult: number; offers: Offer[]; notes: string[]
+}
 
 export type Result =
   | { kind: 'flights'; title: string; total: number; items: Flight[] }
@@ -76,6 +84,7 @@ export type Result =
   | ({ kind: 'itinerary'; title: string } & Itinerary)
   | { kind: 'compare'; title: string; packages: ComparePkg[] }
   | { kind: 'web'; title: string; items: Web[] }
+  | ({ kind: 'quote'; title: string } & Quote)
 
 /** What the "Request booking" button sends to the consultant form. */
 export type BookingRequest = { summary: string; destination: string }
@@ -466,6 +475,51 @@ function Footnote() {
   return <p className="rc-foot muted small">Indicative schedules and rates. A travel consultant confirms live availability and books.</p>
 }
 
+// ---------------- price quote ----------------
+
+function QuoteCard({ r, onBook }: { r: Extract<Result, { kind: 'quote' }>; onBook: (b: BookingRequest) => void }) {
+  const p = r.package
+  const who = `${r.adults} adult${r.adults !== 1 ? 's' : ''}${r.children ? `, ${r.children} child${r.children > 1 ? 'ren' : ''}` : ''}`
+  return (
+    <Block title={`🧾 ${r.title}`} meta={<span className="rc-count">{p.nights}N / {p.days}D · {who}{r.assumed ? ' (assumed)' : ''}</span>}>
+      <div className="rc-quote">
+        <table className="rc-quote-tbl">
+          <tbody>
+            {r.lines.map((l) => <tr key={l.label}><td>{l.label}</td><td>{inr(l.amount)}</td></tr>)}
+            {r.discount && (
+              <tr className="disc">
+                <td>{r.discount.title}{r.discount.why && <small> · {r.discount.why}</small>}</td>
+                <td>−{inr(r.discount.amount)}</td>
+              </tr>
+            )}
+            <tr className="total"><td>Total</td><td>{inr(r.total)}</td></tr>
+            <tr className="per"><td colSpan={2}>{inr(r.per_adult)} per adult</td></tr>
+          </tbody>
+        </table>
+        {r.offers.length > 0 && (
+          <div className="rc-offers">
+            <h5>Offers for this package</h5>
+            <ul>
+              {r.offers.map((o) => (
+                <li key={o.id}>
+                  <span className={`rc-tag ${o.applies ? 'good' : o.status === 'upcoming' ? 'warn' : ''}`}>
+                    {o.applies ? (o.saving ? 'Applied' : 'Included') : o.status === 'upcoming' ? 'Upcoming' : 'Not applicable'}
+                  </span>{' '}
+                  <strong>{o.title}</strong> · {o.benefit}
+                  <div className="muted small">{o.why ? `${o.why}. ` : ''}{o.conditions}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {r.notes.length > 0 && <ul className="rc-notes muted small">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+        <BookButton onClick={() => onBook({ destination: p.destination,
+          summary: `Quote: ${p.name} for ${who}, total ${inr(r.total)}${r.discount ? ` after ${r.discount.title}` : ''}` })} />
+      </div>
+    </Block>
+  )
+}
+
 export default function ResultCards({ results, onBook }: { results: Result[]; onBook: (b: BookingRequest) => void }) {
   return (
     <div className="rc">
@@ -479,6 +533,7 @@ export default function ResultCards({ results, onBook }: { results: Result[]; on
           case 'itinerary': return <ItineraryCard key={i} r={r} onBook={onBook} />
           case 'visa': return <VisaCard key={i} r={r} />
           case 'web': return <WebLinks key={i} r={r} />
+          case 'quote': return <QuoteCard key={i} r={r} onBook={onBook} />
           default: return null
         }
       })}

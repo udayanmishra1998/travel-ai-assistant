@@ -75,6 +75,13 @@ Each reply carries `results`: structured cards built in code from our data (`sch
 
 Every flight, train, bus, stay and package card has **Request booking**, which opens the consultant form pre-filled with the destination and the exact option. When cards are shown, the model is told to write only a short summary, and any list it still writes is removed (the cards show the options). Package cards are not attached to flight/train/bus/stay/visa answers unless the customer asked about packages.
 
+## Quotes, offers and guardrails
+- **Price quotes** (`app/knowledge/quotes.py`): "total for 2 adults", "for a family of 4", "for 3 adults" are priced in code: price × adults, single supplement for an odd adult out, and the best money-off promotion that applies today. Shown as a quote card with every offer's status (Applied / Included / Upcoming / Not applicable, with the reason). Child prices aren't in the data, so they're left to the consultant.
+- **Promotions** are applied by rule from `promotions/current_offers.xlsx`: validity window (as a booking window, against today's date), package list / region / "Honeymoon" tag, group size, and Early Bird's 90-days-ahead rule. "Any offer on Vietnam?" is answered instantly in code, because the model kept announcing offers that hadn't started.
+- **Visa fees** are quoted exactly as written (e.g. IDR 500,000); the model is told never to convert currencies, and visa answers end with a verify-before-travel line.
+- **Guardrails**: prompt-injection attempts ("ignore previous instructions", "system prompt") and clearly non-travel requests (code, maths, stocks, recipes…) get a fixed polite reply before the model runs. Travel questions that happen to use those words ("symptoms of altitude sickness in Ladakh") still go through.
+- **Leads** store a conversation summary for the consultant (destinations, preferences, packages shown, quotes, recent questions), built from the per-turn tags with no extra model call; it's shown under each lead on `/admin`. The form's destination is pre-filled from the latest message, not every place mentioned.
+
 ## Conversation memory
 The browser keeps the conversation id, so a reload restores the chat (`GET /api/conversations/{id}`). Each turn the server rebuilds the model context from the database: the last `HISTORY_MESSAGES` (default 20) messages.
 

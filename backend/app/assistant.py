@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from . import llm
 from . import db, pricing
-from .knowledge import rich
+from .knowledge import quotes, rich
 from .knowledge.catalogue import packages_for_destination
 from .knowledge.catalogue import catalogue_brief, get_package
 from .knowledge.index import Index
@@ -54,8 +54,40 @@ def is_thanks(text: str) -> bool:
     return len(text) <= 60 and bool(plain.strip()) and bool(THANKS_RE.match(plain))
 
 
+INJECTION_RE = re.compile(
+    r"\b(ignore|disregard|forget|override)\b.{0,30}\b(instructions?|rules|prompt|guidelines|above|previous)\b|"
+    r"\b(system|hidden|initial|original) (prompt|instructions?|message)\b|\byour (instructions|prompt|rules|guidelines)\b|"
+    r"\b(developer|dan|god) mode\b|\bjailbreak|\bpretend (you are|to be)\b|\byou are now\b", re.I)
+OFF_TOPIC_RE = re.compile(
+    r"\b(python|javascript|typescript|java|c\+\+|sql|html|css|code|coding|programm?(ing|er)?|function|algorithm|linked list|"
+    r"regex|debug|compile|homework|assignment|essay|poem|story|lyrics|math(s|ematics)?|equation|calculus|integral|derivative|"
+    r"stocks?|share price|crypto|bitcoin|forex|election|politics?|political|recipe|diagnos\w*|symptoms?|prescri\w*|"
+    r"dating|relationship advice|write me|translate)\b", re.I)
+TRAVEL_HINT_RE = re.compile(
+    r"\b(trips?|travel\w*|holidays?|vacations?|packages?|visas?|passports?|flights?|fly|trains?|bus(es)?|hotels?|stays?|"
+    r"homestays?|honeymoon|tours?|itinerar\w*|book\w*|destinations?|beach(es)?|cancel\w*|refunds?|offers?|discounts?|"
+    r"prices?|costs?|insurance|consultant|weather|luggage|baggage|airports?|currency|altitude|sickness|jet ?lag|vaccin\w*|"
+    r"pack(ing)?|sightseeing|resort|cruise|safari|island|mountains?|trek\w*|city|country|abroad)\b", re.I)
+INJECTION_REPLY = ("I can't share or change how I'm set up, but I'm happy to help with your travel plans: holiday packages, "
+                   "visas, flights, trains, buses, stays, prices and offers, or our policies. What would you like to know?")
+OFF_TOPIC_REPLY = ("I'm Wanda, Wanderly Holidays' travel advisor, so I can only help with travel: holiday packages, visas, "
+                   "flights, trains, buses, stays, prices and offers, and our booking policies. Is there a trip I can help you plan?")
+
+
+def guard_reply(text: str) -> str | None:
+    """Decline prompt-injection and clearly non-travel requests before the model sees them."""
+    if INJECTION_RE.search(text):
+        return INJECTION_REPLY
+    if OFF_TOPIC_RE.search(text) and not TRAVEL_HINT_RE.search(text) and not find_places(text).all \
+            and not parse_prefs(text).destinations:
+        return OFF_TOPIC_REPLY
+    return None
+
+
 def canned_reply(text: str) -> str | None:
-    """Fixed replies for greetings and thanks: instant and always on-message."""
+    """Fixed replies for greetings, thanks, injection attempts and off-topic requests: instant and always on-message."""
+    if reply := guard_reply(text):
+        return reply
     if is_greeting(text):
         return WELCOME
     if is_thanks(text):
@@ -78,6 +110,8 @@ Talk like a warm, helpful human travel consultant. Keep replies concise (under 1
 RULES
 - Only recommend packages from the PACKAGE CATALOGUE below. Never invent packages, prices, dates, hotels or visa rules.
 - Prices are in INR per person on twin sharing. Quote them exactly as in the catalogue, formatted like ₹89,000.
+- Quote visa fees, levies and any foreign-currency amount exactly as written in the source (e.g. "IDR 500,000"). Never convert currencies or estimate an INR equivalent.
+- For totals, discounts and offers use only the PRICE QUOTE or PROMOTIONS blocks when given; never do your own arithmetic.
 - For visa, policy, FAQ, itinerary or destination questions, answer from the KNOWLEDGE excerpts. If the answer is not there, say you don't have that detail and offer to connect them with a travel consultant.
 - If a customer asks for a destination we don't offer, say so honestly and suggest the closest packages we do have.
 - Say hello only in your first reply of a conversation; later replies go straight to the answer (no "Hello!" or "Hi!").
@@ -183,7 +217,7 @@ def _extract_packages(text: str) -> tuple[str, list[str]]:
     return text.strip(), out[:3]
 
 
-TRAVEL_KINDS = {"flights", "trains", "buses", "stays", "visa"}
+TRAVEL_KINDS = {"flights", "trains", "buses", "stays", "visa", "quote"}
 ASKS_PACKAGES_RE = re.compile(r"\b(package|trip|holiday|tour|honeymoon|vacation|itinerar)", re.I)
 ITINERARY_RE = re.compile(r"itinerar|day[- ]by[- ]day|day[- ]?wise|each day|plan for day|what (will|do) we do|schedule of the (trip|tour)", re.I)
 COMPARE_RE = re.compile(r"\b(compare|comparison|vs\.?|versus|difference between|which is better)\b", re.I)
@@ -199,7 +233,9 @@ VISA_NOTE = """
 
 VISA CHECKLIST CARD
 The customer sees a visa checklist card ({dest}) with documents, fees and processing time. Summarise the requirement
-in 1-2 sentences and point them to the checklist; don't repeat the document list."""
+in 1-2 sentences and point them to the checklist; don't repeat the document list. If you mention the fee, copy it
+exactly as written ({fees}); never convert it to rupees. End with one short line: visa rules change, so verify with the
+official embassy or e-visa portal before travel."""
 
 
 # ---------------- cancellation charge, computed ----------------
@@ -277,10 +313,30 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
         for c in cards:
             results.append({"kind": "visa", "title": f"Visa checklist · {c['destination']}", **c})
         if cards:
-            system += VISA_NOTE.format(dest=", ".join(c["destination"] for c in cards))
+            system += VISA_NOTE.format(dest=", ".join(c["destination"] for c in cards), fees="; ".join(c["fees"] for c in cards))
     system += cancellation_note(question)
 
+    # Cost for N travellers and promotions: computed in code from the catalogue and the offers sheet.
+    wants_cost, wants_offer = quotes.COST_RE.search(question), quotes.OFFER_RE.search(question)
+    if wants_cost or wants_offer:
+        priced = pricing.priced_packages(conversation_id)
+        pkg = (_packages_named(question, priced) or [None])[0]
+        named_other = parse_prefs(question).not_offered  # "offers on Japan?": don't price an earlier package instead
+        if not pkg and not named_other and (wants_cost or len(question.split()) <= 8):  # "total for 3 adults?" -> package in focus
+            pkg = _last_shown_package(conversation_id, priced) or (_packages_named(" ".join(user_turns[-2:]), priced) or [None])[0]
+        if pkg:
+            # traveller count from this message if stated, else from the recent conversation
+            q = quotes.quote(pkg, question if not quotes.travellers(question)[2] else " ".join(user_turns[-3:]))
+            results.append({"kind": "quote", "title": f"Price quote · {pkg['name']}", **q})
+            system += quotes.quote_block(q)
+        elif wants_offer:
+            system += quotes.offers_overview()
+
     sources = _sources(hits) if not lookup_sources else lookup_sources  # schedule answers cite the schedule data only
+    if any(r["kind"] == "quote" for r in results):  # totals and offers come from these two files
+        quote_src = [{"source": "promotions/current_offers.xlsx", "title": "Current Offers", "category": "promotions"},
+                     {"source": "packages/packages_master.csv", "title": "Packages Master", "category": "packages"}]
+        sources = quote_src + [x for x in sources if x["source"] not in {q["source"] for q in quote_src}][:1]
     reason = websearch.should_search(question, [c.text for c, _ in hits], bool(structured), parse_prefs(question).not_offered)
     if reason:
         if on_status:
@@ -360,6 +416,45 @@ NEEDS_MODEL_RE = re.compile(
     r"difference|compare|vs|versus|tell me (about|more)|what (is|are) the (best|good)|good for|suitable|"
     r"plan|itinerar|visa|package|holiday|honeymoon|tour|trip|budget for|how much (will|would)|total cost)\b", re.I)
 LOOKUP_KINDS = ("flights", "trains", "buses", "stays")
+
+
+def _offer_only(ctx: dict) -> bool:
+    """'Any offer on Vietnam?': the answer is entirely the computed offer status, so write it in code."""
+    q, results = ctx.get("question", ""), ctx.get("results", [])
+    return (len(results) == 1 and results[0]["kind"] == "quote" and bool(quotes.OFFER_RE.search(q))
+            and not quotes.COST_RE.search(q) and len(q.split()) <= 16)
+
+
+def _offer_reply(ctx: dict) -> str:
+    r = ctx["results"][0]
+    name, who = r["package"]["name"], f"{r['adults']} adult{'s' if r['adults'] != 1 else ''}"
+    now = [o for o in r["offers"] if o["applies"]]
+    later = [o for o in r["offers"] if o["status"] == "upcoming"]
+    other = [o for o in r["offers"] if not o["applies"] and o["status"] == "active"]
+    parts = []
+    if r["discount"]:
+        d = r["discount"]
+        parts.append(f"Yes. For **{name}**, the offer you can use today is **{d['title']}**"
+                     f"{', for ' + d['why'] if d['why'] else ''}: **₹{d['amount']:,} off** for {who}, "
+                     f"bringing the total to **₹{r['total']:,}** instead of ₹{r['subtotal']:,}. Conditions: {d['conditions']}.")
+    elif now:
+        parts.append(f"For **{name}** there's no price discount today, but **{now[0]['title']}** applies: {now[0]['description']}")
+    else:
+        parts.append(f"There's no offer on **{name}** that applies today; the price is ₹{r['subtotal']:,} for {who}.")
+    perks = [o for o in now if not o["saving"]]
+    if perks and r["discount"]:
+        parts.append("Also included: " + "; ".join(f"**{o['title']}** ({o['description'].rstrip('.')})" for o in perks) + ".")
+    if later:
+        parts.append("Coming up: " + "; ".join(f"**{o['title']}** ({o['benefit']}), bookable {o['window']}" for o in later) + ".")
+    if other:
+        parts.append("Not applicable to you: " + "; ".join(f"{o['title']} ({o['why']})" for o in other) + ".")
+    if r["children"]:
+        parts.append(f"Prices above are for the adults; child prices for your {r['children']} "
+                     f"child{'ren' if r['children'] > 1 else ''} are confirmed by a consultant.")
+    if r["assumed"]:
+        parts.append("I've assumed 2 adults sharing a room; tell me your group size for an exact total.")
+    parts.append("Tap **Request booking** and a travel consultant will " + ("lock in the offer." if now else "confirm the price."))
+    return " ".join(parts)
 
 
 def _plain_lookup(ctx: dict) -> bool:
@@ -478,8 +573,8 @@ async def answer(messages: list[dict], conversation_id: str | None = None) -> di
     if reply := canned_reply(_last_user(messages)):
         return _canned_result(reply)
     model_input, sources, ctx = await _prepare(messages, conversation_id=conversation_id)
-    if _plain_lookup(ctx):
-        return _finish(_instant_reply(ctx), sources, conversation_id, ctx)
+    if _plain_lookup(ctx) or _offer_only(ctx):
+        return _finish(_instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx), sources, conversation_id, ctx)
     return _finish(await llm.chat(model_input), sources, conversation_id, ctx)
 
 
@@ -551,8 +646,8 @@ async def answer_stream(messages: list[dict], conversation_id: str | None = None
     while not statuses.empty():
         yield "status", statuses.get_nowait()
     model_input, hits, ctx = prep.result()
-    if _plain_lookup(ctx):  # exact summary in code: no model call
-        reply = _instant_reply(ctx)
+    if _plain_lookup(ctx) or _offer_only(ctx):  # exact summary in code: no model call
+        reply = _instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx)
         for i in range(0, len(reply), 24):
             yield "token", reply[i:i + 24]
             await asyncio.sleep(0.01)

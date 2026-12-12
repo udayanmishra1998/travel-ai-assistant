@@ -107,7 +107,12 @@ def _destination_terms() -> dict[str, str]:
                 t = t.strip().lower()
                 if len(t) > 2:
                     terms[t] = t.title()
-    terms.update({"europe": "Europe", "schengen": "Europe","uae": "UAE", "abu dhabi": "Abu Dhabi", "santorini": "Greece", "paris": "France", "phuket": "Thailand", "krabi": "Thailand"})
+    terms.update({"europe": "Europe", "schengen": "Europe","uae": "UAE", "abu dhabi": "Abu Dhabi", "santorini": "Greece", "paris": "France", "phuket": "Thailand", "krabi": "Thailand",
+                  # regions customers say but the package rows only list by city
+                  "rajasthan": "Rajasthan", "kerala": "Kerala", "andaman": "Andaman", "andamans": "Andaman",
+                  "backwaters": "Kerala", "swiss": "Switzerland", "zurich": "Switzerland", "lucerne": "Switzerland",
+                  "athens": "Greece", "venice": "Italy", "rome": "Italy", "ubud": "Bali", "hanoi": "Vietnam",
+                  "kuala lumpur": "Malaysia"})
     return terms
 
 

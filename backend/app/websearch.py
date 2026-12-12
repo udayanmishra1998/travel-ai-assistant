@@ -26,6 +26,12 @@ OWN_DATA_INTENTS = {"price_offers", "booking_intent", "policy", "complaint", "hu
 PII_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s-]{7,}\d")
 
 
+
+def clean_title(title: str) -> str:
+    """Some engines return several page titles run together ("A | SiteB title | Site..."): keep the first, max 90 chars."""
+    t = re.split(r"\s+[|–—]\s+", (title or "").strip())[0].strip()
+    return t if len(t) <= 90 else t[:87].rsplit(" ", 1)[0] + "…"
+
 def coverage(query: str, texts: list[str]) -> float:
     """Share of the query's meaningful words found in the retrieved text."""
     q = set(tokenize(query))
@@ -73,7 +79,7 @@ def _search_sync(query: str, n: int, region: str, backends: list[str]) -> list[d
             log.info("web search via %s failed: %s", backend, e)
             continue
         results = [
-            {"title": r.get("title", ""), "url": r["href"], "snippet": (r.get("body") or "")[:400]}
+            {"title": clean_title(r.get("title", "")), "url": r["href"], "snippet": (r.get("body") or "")[:400]}
             for r in raw
             if str(r.get("href", "")).startswith(("http://", "https://"))
         ][:n]
@@ -94,7 +100,7 @@ async def _tavily(query: str, n: int) -> list[dict]:
         )
         r.raise_for_status()
         return [
-            {"title": x.get("title", ""), "url": x["url"], "snippet": (x.get("content") or "")[:400]}
+            {"title": clean_title(x.get("title", "")), "url": x["url"], "snippet": (x.get("content") or "")[:400]}
             for x in r.json().get("results", [])
             if str(x.get("url", "")).startswith(("http://", "https://"))
         ]

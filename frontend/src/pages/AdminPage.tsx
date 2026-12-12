@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import {
   Bar,
@@ -21,6 +21,7 @@ type Dest = { destination: string; conversations: number; previous: number; grow
 type Lead = {
   id: number; name: string; phone: string; email: string | null; destination: string; travel_month: string
   travellers: number | null; budget: number | null; reason_label: string; intent_score: number; status: string; created_at: string
+  summary?: string | null
 }
 type Dashboard = {
   days: number
@@ -552,7 +553,8 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {data.leads.map((l) => (
-                  <tr key={l.id}>
+                  <Fragment key={l.id}>
+                  <tr className={l.summary ? 'has-summary' : undefined}>
                     <td>{shortDate(l.created_at)}</td>
                     <td>{l.name}</td>
                     <td className="nowrap">{l.phone}</td>
@@ -568,6 +570,18 @@ export default function AdminPage() {
                       </select>
                     </td>
                   </tr>
+                  {l.summary && (
+                    <tr className="lead-summary">
+                      <td />
+                      <td colSpan={9}>
+                        <details>
+                          <summary>Conversation summary</summary>
+                          <pre>{l.summary}</pre>
+                        </details>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

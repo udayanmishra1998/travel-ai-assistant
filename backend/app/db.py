@@ -108,6 +108,9 @@ MIGRATIONS = {
         "lookup_found": "INTEGER",    # 1 = our data had matching rows, 0 = unmet demand
         "web_used": "INTEGER",        # assistant turns: answered with web search results
         "results": "TEXT",            # assistant turns: JSON structured cards (flights, stays, visa, ...)
+    },
+    "leads": {
+        "summary": "TEXT",            # conversation summary for the consultant, built from the chat's tags
     }
 }
 
