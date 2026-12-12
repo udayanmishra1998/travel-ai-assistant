@@ -9,8 +9,18 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 @router.get("/dashboard")
-async def dashboard(days: int = Query(30, ge=7, le=180)):
-    return analytics.dashboard(days)
+async def dashboard(days: int = Query(30, ge=7, le=180), data: Literal["all", "real", "sample"] = "all"):
+    return analytics.dashboard(days, data)
+
+
+class CostSetting(BaseModel):
+    cost_per_contact_inr: int = Field(ge=0, le=100_000)
+
+
+@router.put("/settings/cost-per-contact")
+async def set_cost_per_contact(body: CostSetting):
+    db.set_setting("cost_per_contact_inr", str(body.cost_per_contact_inr))
+    return {"cost_per_contact_inr": body.cost_per_contact_inr}
 
 
 @router.get("/leads")

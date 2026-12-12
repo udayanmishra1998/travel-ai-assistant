@@ -114,6 +114,12 @@ CREATE TABLE IF NOT EXISTS request_log (
     model TEXT,
     created_at TEXT NOT NULL
 );
+-- Admin-editable settings (e.g. cost per contact used for the savings estimate).
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -250,3 +256,15 @@ def log_request(conversation_id: str, message_id: int | None, m: dict) -> None:
         c.execute(f"INSERT INTO request_log(conversation_id, message_id, {', '.join(cols)}, created_at) "
                   f"VALUES (?, ?, {', '.join('?' * len(cols))}, ?)",
                   (conversation_id, message_id, *[m.get(k) for k in cols], now()))
+
+
+def get_setting(key: str, default: str) -> str:
+    with connect() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with connect() as c:
+        c.execute("INSERT INTO settings(key, value, updated_at) VALUES (?,?,?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", (key, value, now()))

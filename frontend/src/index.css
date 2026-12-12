@@ -330,3 +330,16 @@ button.link:disabled { opacity: .5; }
 .doc-history { margin-top: 10px; font-size: 12px; }
 .doc-history summary { cursor: pointer; color: #0f766e; }
 .doc-history ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
+
+/* segments, interests, audiences, data scope, cost per contact */
+.head-controls { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.share-bar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; background: #257de0; vertical-align: middle; margin-right: 4px; }
+.tbl tr.muted-row td { color: #6b7280; }
+.tbl .up { color: #13692a; white-space: nowrap; }
+.tbl .down { color: #b42318; white-space: nowrap; }
+.tbl.aud .aud-msg { max-width: 380px; font-size: 12.5px; line-height: 1.45; }
+.tbl.aud .aud-msg button { margin-left: 6px; font-size: 12px; }
+.tag-sample { margin-left: 6px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: #fef3c7; color: #92400e;
+  text-transform: uppercase; letter-spacing: .03em; vertical-align: middle; }
+.cost-line { margin-top: 6px; }
+.cost-edit input { width: 80px; margin: 0 4px; padding: 2px 6px; font-size: 13px; border: 1px solid #d1d5db; border-radius: 6px; }

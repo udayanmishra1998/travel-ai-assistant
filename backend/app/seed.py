@@ -39,7 +39,21 @@ TRIP = {
 }
 BUDGETS = ["under 50k", "under 1 lakh", "around 1.5 lakh", "budget 80k", "under 2 lakh", "around 3 lakh", "within 60,000"]
 
+# What customers say they enjoy, per destination. Growth > 0 rises over the 60 days (for the interest-trend panel).
+DEST_INTERESTS = {
+    "Bali": ["beaches", "temples and culture", "nightlife"], "Thailand": ["beaches", "nightlife", "street food"],
+    "Dubai": ["desert safari", "shopping", "theme parks"], "Singapore": ["theme parks", "food", "shopping"],
+    "Vietnam": ["street food", "a Ha Long Bay cruise", "history"], "Switzerland": ["snow and mountains", "scenic trains"],
+    "Greece": ["beaches", "history"], "Kerala": ["backwaters and houseboats", "tea gardens"],
+    "Rajasthan": ["forts and palaces", "desert safari"], "Andaman": ["beaches", "scuba diving"],
+}
+INTEREST_DEFAULT = ["beaches", "culture", "snow and mountains", "food", "adventure"]
+INTEREST_GROWTH = {"street food": 2.5, "scuba diving": 2.0, "nightlife": 1.5, "food": 1.5, "a Ha Long Bay cruise": 1.0,
+                   "shopping": -0.6, "snow and mountains": -0.4}
+
 OPENERS = [
+    "Suggest a {trip} to {dest} in {month}, we love {interest}",
+    "{trip} with {interest}, {budget}. Is {dest} a good pick?",
     "Suggest a {trip} to {dest} in {month}, {budget}",
     "Looking for a {trip} in {month}, {budget}. Any ideas for {dest}?",
     "Do you have {dest} packages for a {trip}?",
@@ -158,6 +172,8 @@ def build_conversation(progress: float) -> tuple[list[tuple[str, str, dict]], st
         "stars": RNG.choice([3, 4, 4, 5, 5]), "tfrom": tfrom, "tto": tto,
         "bfrom": bfrom, "bto": bto,
     }
+    options = DEST_INTERESTS.get(dest, INTEREST_DEFAULT)
+    fill["interest"] = RNG.choices(options, weights=[max(0.2, 1 + INTEREST_GROWTH.get(i, 0) * progress) for i in options])[0]
 
     turns: list[tuple[str, str, dict]] = []
     offered = bool(packages_for(dest))
@@ -170,7 +186,12 @@ def build_conversation(progress: float) -> tuple[list[tuple[str, str, dict]], st
         turns.append(("assistant", "Here are the options from our data." if has_data else
                       ("We don't have schedules for that in our data; here's what I found online." if web else UNANSWERED_REPLY),
                       {"answered": int(has_data or web), "web_used": int(web), "gap": not (has_data or web)}))
-    opener = RNG.choice(OPENERS).format(**fill)
+        if RNG.random() < 0.45:  # many logistics chats end here: never see a package
+            return turns, None
+    opener = RNG.choice(OPENERS)
+    if "{interest}" not in opener and RNG.random() < 0.45:
+        opener += ". We'd love {interest}"
+    opener = opener.format(**fill)
     turns.append(("user", opener, {}))
     if offered:
         turns.append(("assistant", f"Here are our {dest} options that fit what you're looking for.", {"packages": packages_for(dest), "answered": 1}))

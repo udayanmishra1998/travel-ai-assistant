@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import ContentPanel from '../components/ContentPanel'
 import PerformancePanel from '../components/PerformancePanel'
+import { AudiencesPanel, InterestsPanel, SegmentsPanel, type Audience, type Interest, type Segment } from '../components/AudiencePanels'
 import ReactMarkdown from 'react-markdown'
 import {
   Bar,
@@ -23,6 +24,7 @@ type Dest = { destination: string; conversations: number; previous: number; grow
 type Lead = {
   id: number; name: string; phone: string; email: string | null; destination: string; travel_month: string
   travellers: number | null; budget: number | null; reason_label: string; intent_score: number; status: string; created_at: string
+  conversation_id?: string | null
   summary?: string | null
 }
 type Dashboard = {
@@ -35,7 +37,12 @@ type Dashboard = {
   trending: Dest[]
   opportunities: (Dest & { type: string; note: string })[]
   gaps: { question: string; count: number; kind: string }[]
-  funnel: { stage: string; count: number }[]
+  funnel: { stage: string; count: number; pct: number | null }[]
+  data: DataScope
+  data_mix: { sample: number; real: number }
+  segments: Segment[]
+  interests: Interest[]
+  audiences: Audience[]
   channels: { channel: string; count: number }[]
   lead_reasons: { reason: string; count: number }[]
   leads: Lead[]
@@ -43,6 +50,9 @@ type Dashboard = {
   generated_at: string
   travel: Travel
 }
+type DataScope = 'all' | 'real' | 'sample'
+const isSample = (id?: string | null) => !!id && id.startsWith('seed-')
+
 type Route = { type: string; origin: string; destination: string; searches: number; previous: number; growth: number | null; found_rate: number | null }
 type Travel = {
   mix: { type: string; searches: number; previous: number; growth: number | null }[]
@@ -123,6 +133,8 @@ const tooltipStyle = { fontSize: 12, borderRadius: 8, border: '1px solid #e5e7eb
 
 export default function AdminPage() {
   const [days, setDays] = useState(30)
+  const [scope, setScope] = useState<DataScope>('all')
+  const [costDraft, setCostDraft] = useState<string | null>(null)
   const [data, setData] = useState<Dashboard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
@@ -135,7 +147,7 @@ export default function AdminPage() {
       if (!silent) setError(null)
       setRefreshing(true)
       try {
-        const r = await fetch(`/api/admin/dashboard?days=${days}`)
+        const r = await fetch(`/api/admin/dashboard?days=${days}&data=${scope}`)
         if (!r.ok) throw new Error(r.statusText)
         setData(await r.json())
         const pr = await fetch('/api/admin/pricing')
@@ -148,8 +160,18 @@ export default function AdminPage() {
         setRefreshing(false)
       }
     },
-    [days],
+    [days, scope],
   )
+
+  async function saveCost() {
+    const v = Number(costDraft)
+    if (!Number.isFinite(v) || v < 0) return
+    await fetch('/api/admin/settings/cost-per-contact', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cost_per_contact_inr: Math.round(v) }),
+    })
+    setCostDraft(null)
+    load(true)
+  }
 
   // Load now, then refresh every 30s while the tab is visible, so new chats show up live.
   useEffect(() => {
@@ -198,7 +220,12 @@ export default function AdminPage() {
         <div>
           <h1>Customer insights</h1>
           <p className="muted">
-            What customers ask the travel assistant. <span className="badge">Includes sample data</span>
+            What customers ask the travel assistant.{' '}
+            {data.data_mix.sample > 0 && scope !== 'real' && (
+              <span className="badge" title="Seeded conversations generated for the demo, not real customers">
+                {scope === 'sample' ? 'Sample data only' : `Includes ${data.data_mix.sample} sample chats`}
+              </span>
+            )}
           </p>
           <p className="muted live">
             <span className={`dot ${refreshing ? 'busy' : ''}`} aria-hidden /> Live · updated{' '}
@@ -206,12 +233,19 @@ export default function AdminPage() {
             <button className="link" onClick={() => load()} disabled={refreshing}>Refresh now</button>
           </p>
         </div>
+        <div className="head-controls">
+        <div className="range" role="group" aria-label="Which chats to include">
+          {([['all', 'All chats'], ['real', `Real (${data.data_mix.real})`], ['sample', `Sample (${data.data_mix.sample})`]] as const).map(([k, label]) => (
+            <button key={k} className={k === scope ? 'on' : ''} onClick={() => setScope(k)}>{label}</button>
+          ))}
+        </div>
         <div className="range" role="group" aria-label="Date range">
           {[7, 30, 60, 90].map((d) => (
             <button key={d} className={d === days ? 'on' : ''} onClick={() => setDays(d)}>
               {d} days
             </button>
           ))}
+        </div>
         </div>
       </div>
 
@@ -238,7 +272,23 @@ export default function AdminPage() {
           )
         })}
       </div>
-      <p className="muted small">Savings assume ₹{data.cost_per_contact_inr} per call/email handled by an agent.</p>
+      <p className="muted small cost-line">
+        Savings assume{' '}
+        {costDraft == null ? (
+          <>
+            <strong>₹{data.cost_per_contact_inr}</strong> per call/email handled by an agent.{' '}
+            <button type="button" className="link" onClick={() => setCostDraft(String(data.cost_per_contact_inr))}>Edit</button>
+          </>
+        ) : (
+          <span className="cost-edit">
+            ₹<input type="number" min={0} step={10} value={costDraft} aria-label="Cost per contact in rupees"
+              onChange={(e) => setCostDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveCost()} autoFocus />
+            per call/email handled by an agent.{' '}
+            <button type="button" className="link" onClick={saveCost}>Save</button>{' '}
+            <button type="button" className="link" onClick={() => setCostDraft(null)}>Cancel</button>
+          </span>
+        )}
+      </p>
 
       <div className="grid">
         <Panel title="Conversations and leads per day" wide>
@@ -286,6 +336,14 @@ export default function AdminPage() {
             </BarChart>
           </ResponsiveContainer>
         </Panel>
+
+        <div className="section-head wide">
+          <h2>Who's asking and what they want</h2>
+          <p className="muted">Segments, interests and the audiences worth a campaign.</p>
+        </div>
+        <SegmentsPanel rows={data.segments} />
+        <InterestsPanel rows={data.interests} days={data.days} />
+        <AudiencesPanel rows={data.audiences} />
 
         <div className="section-head wide">
           <h2>Flights, trains &amp; hotels demand</h2>
@@ -520,7 +578,7 @@ export default function AdminPage() {
           </table>
         </Panel>
 
-        <Panel title="Enquiry funnel" sub="From chat to booking">
+        <Panel title="Enquiry funnel" sub="Conversations that reached each stage, as a share of all conversations">
           <div className="funnel">
             {data.funnel.map((f, i) => (
               <div className="funnel-row" key={f.stage}>
@@ -530,7 +588,7 @@ export default function AdminPage() {
                 </div>
                 <div className="funnel-num">
                   {f.count}
-                  {i > 0 && <span className="muted"> · {Math.round((100 * f.count) / funnelMax)}%</span>}
+                  {i > 0 && <span className="muted"> · {f.pct ?? 0}%</span>}
                 </div>
               </div>
             ))}
@@ -558,7 +616,7 @@ export default function AdminPage() {
                   <Fragment key={l.id}>
                   <tr className={l.summary ? 'has-summary' : undefined}>
                     <td>{shortDate(l.created_at)}</td>
-                    <td>{l.name}</td>
+                    <td>{l.name}{isSample(l.conversation_id) && <span className="tag-sample" title="Seeded demo data, not a real customer">sample</span>}</td>
                     <td className="nowrap">{l.phone}</td>
                     <td>{l.destination || '–'}</td>
                     <td>{l.travel_month || '–'}</td>
