@@ -168,10 +168,12 @@ def _matches(pkg: dict, p: Prefs) -> list[str]:
     return fails
 
 
-def match_packages(p: Prefs) -> tuple[list[dict], list[tuple[dict, list[str]]]]:
+def match_packages(p: Prefs, prices: dict[str, int] | None = None) -> tuple[list[dict], list[tuple[dict, list[str]]]]:
     """Exact matches (cheapest first) and near misses (failing one criterion)."""
     exact, near = [], []
     for pkg in load_packages():
+        if prices:  # live prices, so budget filtering uses what the customer will actually pay
+            pkg = {**pkg, "price": prices.get(pkg["id"], pkg["price"])}
         f = _matches(pkg, p)
         if not f:
             exact.append(pkg)
@@ -182,11 +184,11 @@ def match_packages(p: Prefs) -> tuple[list[dict], list[tuple[dict, list[str]]]]:
     return exact, near
 
 
-def matches_block(text: str) -> str:
+def matches_block(text: str, prices: dict[str, int] | None = None) -> str:
     p = parse_prefs(text)
     if not p.any():
         return ""
-    exact, near = match_packages(p)
+    exact, near = match_packages(p, prices)
 
     def line(pkg, extra=""):
         deps = ", ".join(pkg["departures"])

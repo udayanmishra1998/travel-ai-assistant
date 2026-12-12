@@ -152,3 +152,14 @@ button.consult { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412;
 button.link { background: none; border: 0; color: #0f766e; cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline; }
 button.link:disabled { opacity: .5; }
 @media (max-width: 900px) { .travel-mix { grid-template-columns: repeat(2, 1fr); } }
+.pkg-hold { margin-top: 6px; font-size: 11.5px; color: #0f766e; }
+
+/* pricing */
+.pricing-rules { font-size: 12px; margin: 0 0 8px; }
+.price-up { color: #b45309; font-weight: 600; }
+.sugg { font-size: 12.5px; }
+.sugg small { display: block; color: #6b7280; }
+.btn-sm { font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; margin-right: 4px; white-space: nowrap; }
+.btn-sm.primary { background: #0f766e; border-color: #0f766e; color: #fff; }
+.btn-sm:disabled { opacity: .5; cursor: default; }
+.pending-badge { background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 8px; font-size: 12px; margin-left: 6px; font-weight: 600; }

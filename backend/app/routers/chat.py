@@ -5,9 +5,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .. import assistant, db, tagging
+from .. import assistant, db, pricing, tagging
 from ..config import get_settings
-from ..knowledge.catalogue import get_package, load_packages
 from ..knowledge.matcher import MONTHS
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -52,11 +51,12 @@ def _start_turn(req: ChatRequest) -> tuple[list[dict], dict]:
 async def conversation(conversation_id: str):
     """Stored history for restoring a chat in the UI (same window the model sees)."""
     msgs = db.recent_messages(conversation_id, get_settings().history_messages)
+    priced = pricing.priced_packages(conversation_id)  # held prices for this chat
     out = []
     for m in msgs:
         item = {"role": m["role"], "content": m["content"], "id": m["id"]}
         if m["role"] == "assistant":
-            item["packages"] = [p for p in (get_package(i) for i in m["packages"]) if p]
+            item["packages"] = [priced[i] for i in m["packages"] if i in priced]
             item["sources"] = [
                 {"source": s, "title": s.rsplit("/", 1)[-1].rsplit(".", 1)[0].replace("_", " "), "category": s.split("/")[0]}
                 for s in m["sources"]
@@ -70,7 +70,7 @@ async def conversation(conversation_id: str):
 async def chat(req: ChatRequest):
     msgs, tags = _start_turn(req)
     try:
-        result = await assistant.answer(msgs)
+        result = await assistant.answer(msgs, req.conversation_id)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"LLM error: {e}") from e
     return _finish_turn(req, tags, result)
@@ -87,7 +87,7 @@ async def chat_stream(req: ChatRequest):
 
     async def events():
         try:
-            async for kind, payload in assistant.answer_stream(msgs):
+            async for kind, payload in assistant.answer_stream(msgs, req.conversation_id):
                 if kind == "token":
                     yield _sse({"type": "token", "text": payload})
                 elif kind == "status":
@@ -103,6 +103,11 @@ async def chat_stream(req: ChatRequest):
 
 def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
     answered = not tagging.is_unanswered(result["reply"])
+    # Hold the prices just shown, then report the hold on the cards.
+    pricing.record_quotes(req.conversation_id, result["packages"])
+    if result["packages"]:
+        priced = pricing.priced_packages(req.conversation_id)
+        result = {**result, "packages": [priced[p["id"]] for p in result["packages"]]}
     message_id = db.add_message(
         req.conversation_id, "assistant", result["reply"],
         packages=[p["id"] for p in result["packages"]],
@@ -191,4 +196,4 @@ async def create_lead(req: LeadRequest):
 
 @router.get("/packages")
 async def packages():
-    return load_packages()
+    return list(pricing.priced_packages().values())

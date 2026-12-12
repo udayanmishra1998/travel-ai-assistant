@@ -50,6 +50,34 @@ CREATE TABLE IF NOT EXISTS leads (
     status TEXT NOT NULL DEFAULT 'new', -- new | contacted | converted | lost
     created_at TEXT NOT NULL
 );
+-- Demand-based pricing: one live adjustment per package, the same for every customer.
+CREATE TABLE IF NOT EXISTS price_rules (
+    package_id TEXT PRIMARY KEY,
+    adjustment_pct REAL NOT NULL DEFAULT 0,  -- 0..MAX_UP_PCT, never below the base price
+    reason TEXT,
+    updated_at TEXT NOT NULL
+);
+-- Audit trail of every approve / dismiss / reset decision.
+CREATE TABLE IF NOT EXISTS price_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    package_id TEXT NOT NULL,
+    action TEXT NOT NULL,                    -- approved | dismissed
+    old_pct REAL NOT NULL,
+    new_pct REAL NOT NULL,
+    base_price INTEGER NOT NULL,
+    new_price INTEGER NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL
+);
+-- Price shown to a conversation, held so asking again never raises it.
+CREATE TABLE IF NOT EXISTS price_quotes (
+    conversation_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    price INTEGER NOT NULL,
+    quoted_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, package_id)
+);
 """
 
 

@@ -52,6 +52,7 @@ Priority: **P0** = must show in the demo, **P1** = nice to have, **P2** = mentio
 | B11 | AI-generated insight summary | LLM-written weekly brief: "Demand for Japan is up 40%; consider a cherry-blossom package" | P1 |
 | B12 | Campaign suggestions | Target segments and messaging recommendations | P2 |
 | B13 | Knowledge management | Upload PDFs and brochures, re-index, approval and versioning | P2 |
+| B15 | Demand-based pricing (built) | Price suggestions from aggregate package demand, admin approval, audit log, ≤ +15% cap, never below base, 48h price hold per chat | P1 |
 | B14 | Travel demand (built) | Flight/train/hotel searches: top routes, departure cities, hotel cities and star mix, unmet demand, web-search fallback count; live auto-refresh | P1 |
 
 ---

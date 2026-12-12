@@ -88,6 +88,20 @@ Every customer message is tagged as it is saved (`tagging.tag_user_turn` → `sc
 
 New columns are added to existing databases automatically at startup. Intents now separate **Flights**, **Trains**, **Hotels** and **Getting there & transfers**.
 
+### Demand-based pricing (`app/pricing.py`)
+Package prices can rise with **total demand across all customers**, and the rise is always approved by a person. Prices never depend on what one customer did: asking about Bali ten times never makes Bali dearer for that customer.
+
+1. **Suggest.** For each package the engine counts distinct chats showing interest (destination mentioned or package card shown) over the last 14 days vs the 14 before, plus leads and booking requests:
+   - +5% at ≥40% growth, +10% at ≥75%, +15% at ≥100% with ≥3 leads or ≥2 booking requests (min. 8 chats; at most two 5% steps per change)
+   - When demand cools (≤ −20% or under 8 chats), it suggests stepping back down 5%
+2. **Approve.** `/admin` → *Demand-based pricing* lists suggestions with the reason. **Approve**, **Dismiss** (hidden for 7 days) or **Reset to base**. Nothing reaches customers until approved. Every decision is logged in `price_history`.
+3. **Apply.** Approved prices feed the prompt catalogue, the package matcher (so budget filters use the real price), package cards and `GET /api/packages`.
+4. **Hold.** A price shown in a chat is held for 48 hours (`price_quotes`). Asking again never raises it, and if the live price drops the customer gets the lower price. Cards show "🔒 Price held for you until …".
+
+Guardrails: never below the catalogue (base) price, never above +15% (validated by the API too). Tunables are constants at the top of `app/pricing.py`. Prices are per package (all departures), because enquiry volume per departure date is too thin; departure-level pricing would need seat inventory data.
+
+API: `GET /api/admin/pricing`, `POST /api/admin/pricing/{package_id}` with `{"action": "approved" | "dismissed", "adjustment_pct": 0-15, "reason": "..."}`.
+
 ### Sample data
 The dashboard needs history, so `app/seed.py` generates fictional conversations and leads (ids start with `seed-`; real chats are never touched). About a third of sample chats include a flight, train or hotel search, some for places we don't cover, so the travel demand panels have data:
 ```bash

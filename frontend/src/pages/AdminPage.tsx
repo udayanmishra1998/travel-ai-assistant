@@ -53,6 +53,19 @@ type Travel = {
   web_share: number | null
 }
 
+type PriceRow = {
+  id: string; name: string; destination: string; base_price: number; current_pct: number; current_price: number
+  enquiries: number; previous: number; growth: number | null; leads: number; booking_intent: number
+  suggestion: { pct: number; price: number; reason: string } | null
+}
+type Pricing = {
+  rules: { window_days: number; max_up_pct: number; step_pct: number; min_enquiries: number; hold_hours: number }
+  packages: PriceRow[]
+  pending: number
+  active_holds: number
+  history: { id: number; name: string; action: string; old_pct: number; new_pct: number; new_price: number; reason: string | null; created_at: string }[]
+}
+
 const REFRESH_MS = 30_000
 const TYPE_ICON: Record<string, string> = { Flight: '✈️', Train: '🚆', Hotel: '🏨' }
 
@@ -111,6 +124,8 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null)
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [pricing, setPricing] = useState<Pricing | null>(null)
+  const [deciding, setDeciding] = useState<string | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
@@ -120,6 +135,8 @@ export default function AdminPage() {
         const r = await fetch(`/api/admin/dashboard?days=${days}`)
         if (!r.ok) throw new Error(r.statusText)
         setData(await r.json())
+        const pr = await fetch('/api/admin/pricing')
+        if (pr.ok) setPricing(await pr.json())
         setUpdatedAt(new Date())
         setError(null)
       } catch (e) {
@@ -144,6 +161,22 @@ export default function AdminPage() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [load])
+
+  async function decidePrice(id: string, action: 'approved' | 'dismissed', pct: number, reason?: string) {
+    setDeciding(id)
+    try {
+      const r = await fetch(`/api/admin/pricing/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, adjustment_pct: pct, reason }),
+      })
+      if (!r.ok) throw new Error(r.statusText)
+      const pr = await fetch('/api/admin/pricing')
+      if (pr.ok) setPricing(await pr.json())
+    } finally {
+      setDeciding(null)
+    }
+  }
 
   async function setStatus(id: number, status: string) {
     setData((d) => d && { ...d, leads: d.leads.map((l) => (l.id === id ? { ...l, status } : l)) })
@@ -355,6 +388,84 @@ export default function AdminPage() {
             </div>
           )}
         </Panel>
+
+        {pricing && (
+          <section className="panel wide">
+            <header>
+              <h2>
+                Demand-based pricing
+                {pricing.pending > 0 && <span className="pending-badge">{pricing.pending} to review</span>}
+              </h2>
+              <p className="muted">
+                Suggested from total demand across all customers. Nothing changes for customers until you approve it.
+              </p>
+            </header>
+            <p className="muted pricing-rules">
+              Rules: enquiries in the last {pricing.rules.window_days} days vs the {pricing.rules.window_days} before, at least{' '}
+              {pricing.rules.min_enquiries} chats · never below base price, at most +{pricing.rules.max_up_pct}% · prices quoted in a
+              chat are held for {pricing.rules.hold_hours}h, so asking again never raises them ({pricing.active_holds} active holds)
+            </p>
+            <div className="tbl-wrap short">
+              <table className="tbl">
+                <thead>
+                  <tr><th>Package</th><th>Base</th><th>Live price</th><th>Chats ({pricing.rules.window_days}d)</th><th>Leads</th><th>Suggestion</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {pricing.packages.map((p) => (
+                    <tr key={p.id}>
+                      <td><strong>{p.name}</strong><div className="muted small-inline">{p.destination}</div></td>
+                      <td className="nowrap">{inr(p.base_price)}</td>
+                      <td className="nowrap">
+                        {inr(p.current_price)}
+                        {p.current_pct > 0 && <span className="price-up"> +{p.current_pct}%</span>}
+                      </td>
+                      <td className="nowrap">{p.previous} → {p.enquiries} <Growth g={p.growth} /></td>
+                      <td>{p.leads}</td>
+                      <td className="sugg">
+                        {p.suggestion ? (
+                          <>
+                            {p.suggestion.pct > p.current_pct ? '▲' : '▼'} {inr(p.suggestion.price)}{' '}
+                            ({p.suggestion.pct > 0 ? `+${p.suggestion.pct}%` : 'base price'})
+                            <small>{p.suggestion.reason}</small>
+                          </>
+                        ) : (
+                          <span className="muted">No change</span>
+                        )}
+                      </td>
+                      <td className="nowrap">
+                        {p.suggestion && (
+                          <>
+                            <button className="btn-sm primary" disabled={deciding === p.id}
+                              onClick={() => decidePrice(p.id, 'approved', p.suggestion!.pct, p.suggestion!.reason)}>Approve</button>
+                            <button className="btn-sm" disabled={deciding === p.id}
+                              onClick={() => decidePrice(p.id, 'dismissed', p.suggestion!.pct, p.suggestion!.reason)}>Dismiss</button>
+                          </>
+                        )}
+                        {!p.suggestion && p.current_pct > 0 && (
+                          <button className="btn-sm" disabled={deciding === p.id}
+                            onClick={() => decidePrice(p.id, 'approved', 0, 'Reset to base price by admin')}>Reset to base</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {pricing.history.length > 0 && (
+              <div className="kv-list">
+                <h3>Recent pricing decisions</h3>
+                {pricing.history.slice(0, 5).map((h) => (
+                  <div className="kv" key={h.id}>
+                    <span>
+                      {h.action === 'approved' ? '✅' : '✖️'} {h.name}: {h.action === 'approved' ? `${h.old_pct}% → ${h.new_pct}% (${inr(h.new_price)})` : `dismissed +${h.new_pct}%`}
+                    </span>
+                    <span className="muted">{new Date(h.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         <Panel title="Demand vs supply: product opportunities" sub="High demand where we have no or few packages">
           <table className="tbl">

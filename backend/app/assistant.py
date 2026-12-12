@@ -7,6 +7,7 @@ import re
 import numpy as np
 
 from . import llm
+from . import pricing
 from .knowledge.catalogue import catalogue_brief, get_package
 from .knowledge.index import Index
 from . import websearch
@@ -88,7 +89,7 @@ def _extract_packages(text: str) -> tuple[str, list[str]]:
     return text.strip(), out[:3]
 
 
-async def _prepare(messages: list[dict], on_status=None) -> tuple[list[dict], list[dict]]:
+async def _prepare(messages: list[dict], on_status=None, conversation_id: str | None = None) -> tuple[list[dict], list[dict]]:
     """Build the model input and return it with the sources used.
 
     Context, in order of trust: package matcher and schedule/hotel lookups (exact,
@@ -100,9 +101,10 @@ async def _prepare(messages: list[dict], on_status=None) -> tuple[list[dict], li
     hits = await _retrieve(query, k=3)
 
     knowledge = "\n\n".join(c.text for c, _ in hits) or "(no relevant excerpts found)"
-    system = SYSTEM_PROMPT.format(catalogue=catalogue_brief(), knowledge=knowledge)
+    prices = pricing.price_map(conversation_id)  # live demand-based prices, or this chat's held quotes
+    system = SYSTEM_PROMPT.format(catalogue=catalogue_brief(prices), knowledge=knowledge)
     # Filter on the whole conversation so follow-ups ("what about in May?") keep earlier criteria.
-    matches = matches_block(" ".join(user_turns[-4:]))
+    matches = matches_block(" ".join(user_turns[-4:]), prices)
     if matches:
         system += "\nMATCHES FOR THIS CUSTOMER (computed exactly from the catalogue; trust these over your own reading)\n" + matches
 
@@ -133,14 +135,15 @@ def _sources(hits) -> list[dict]:
     return out
 
 
-def _finish(raw: str, hits: list) -> dict:
+def _finish(raw: str, hits: list, conversation_id: str | None = None) -> dict:
     reply, pkg_ids = _extract_packages(raw)
-    return {"reply": reply, "packages": [get_package(i) for i in pkg_ids], "sources": hits[:4]}
+    priced = pricing.priced_packages(conversation_id)
+    return {"reply": reply, "packages": [priced[i] for i in pkg_ids if i in priced], "sources": hits[:4]}
 
 
-async def answer(messages: list[dict]) -> dict:
-    model_input, sources = await _prepare(messages)
-    return _finish(await llm.chat(model_input), sources)
+async def answer(messages: list[dict], conversation_id: str | None = None) -> dict:
+    model_input, sources = await _prepare(messages, conversation_id=conversation_id)
+    return _finish(await llm.chat(model_input), sources, conversation_id)
 
 
 # ---------------- streaming ----------------
@@ -193,10 +196,10 @@ class StreamCleaner:
         return out
 
 
-async def answer_stream(messages: list[dict]):
+async def answer_stream(messages: list[dict], conversation_id: str | None = None):
     """Yield ("status", text) while preparing, ("token", text) while generating, then ("done", result)."""
     statuses: asyncio.Queue[str] = asyncio.Queue()
-    prep = asyncio.create_task(_prepare(messages, on_status=statuses.put))
+    prep = asyncio.create_task(_prepare(messages, on_status=statuses.put, conversation_id=conversation_id))
     while not prep.done():
         try:
             yield "status", await asyncio.wait_for(statuses.get(), timeout=0.2)
@@ -212,4 +215,4 @@ async def answer_stream(messages: list[dict]):
             yield "token", text
     if text := cleaner.flush():
         yield "token", text
-    yield "done", _finish("".join(raw), hits)
+    yield "done", _finish("".join(raw), hits, conversation_id)

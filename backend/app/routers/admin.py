@@ -1,9 +1,9 @@
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from .. import analytics, db
+from .. import analytics, db, pricing
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -28,3 +28,26 @@ async def update_lead(lead_id: int, body: LeadStatus):
         if c.execute("UPDATE leads SET status=? WHERE id=?", (body.status, lead_id)).rowcount == 0:
             raise HTTPException(404, "Lead not found")
     return {"ok": True}
+
+
+# ---------------- demand-based pricing ----------------
+
+@router.get("/pricing")
+async def pricing_overview():
+    return pricing.overview()
+
+
+class PriceDecision(BaseModel):
+    action: Literal["approved", "dismissed"]
+    adjustment_pct: float = Field(ge=0, le=pricing.MAX_UP_PCT)  # 0 = back to base price
+    reason: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/pricing/{package_id}")
+async def pricing_decide(package_id: str, body: PriceDecision):
+    try:
+        return pricing.decide(package_id, body.action, body.adjustment_pct, body.reason)
+    except KeyError:
+        raise HTTPException(404, "Package not found") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None

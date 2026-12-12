@@ -16,6 +16,7 @@ type Package = {
   best_season: string
   inclusions: string[]
   image: string
+  held_until?: string | null // price is held for this chat until then
 }
 type Source = { source: string; title: string; category: string; url?: string }
 type Handover = { reason: string; message: string; prefill?: Prefill }
@@ -87,6 +88,12 @@ function PackageCard({ p }: { p: Package }) {
           </span>
           <span className="pkg-flags">Flights: {p.flights}</span>
         </div>
+        {p.held_until && (
+          <div className="pkg-hold" title="Asking again won't raise this price">
+            🔒 Price held for you until{' '}
+            {new Date(p.held_until).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+          </div>
+        )}
       </div>
     </article>
   )

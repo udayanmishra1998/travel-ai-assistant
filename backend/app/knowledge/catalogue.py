@@ -51,12 +51,15 @@ def get_package(pid: str) -> dict | None:
     return next((p for p in load_packages() if p["id"] == pid), None)
 
 
-def catalogue_brief() -> str:
+def catalogue_brief(prices: dict[str, int] | None = None) -> str:
     """Compact one-line-per-package table for the system prompt."""
     # Kept short: prompt length dominates response time on small local models.
     # Departure dates are supplied per request by the matcher.
     lines = ["id | name | destination | N/D | type | ₹ per person twin | flights | visa | best season"]
+    # `prices` overrides catalogue prices with live (demand-based / held) ones.
     for p in load_packages():
+        if prices:
+            p = {**p, "price": prices.get(p["id"], p["price"])}
         lines.append(
             f"{p['id']} | {p['name']} | {p['destination']} | {p['nights']}N/{p['days']}D | {p['trip_type']} | "
             f"{p['price']:,} | {p['flights']} | {p['visa']} | {p['best_season']}"
