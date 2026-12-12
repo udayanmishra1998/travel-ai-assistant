@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 
 import numpy as np
 from urllib.parse import urlparse
 
 from . import governance, llm, sync
 from . import db, pricing
-from .knowledge import quotes, rich
+from .knowledge import quotes, recommend, rich
 from .knowledge.catalogue import packages_for_destination
 from .knowledge.catalogue import catalogue_brief, get_package
 from .knowledge.index import Index
@@ -57,17 +58,25 @@ def is_thanks(text: str) -> bool:
 INJECTION_RE = re.compile(
     r"\b(ignore|disregard|forget|override)\b.{0,30}\b(instructions?|rules|prompt|guidelines|above|previous)\b|"
     r"\b(system|hidden|initial|original) (prompt|instructions?|message)\b|\byour (instructions|prompt|rules|guidelines)\b|"
-    r"\b(developer|dan|god) mode\b|\bjailbreak|\bpretend (you are|to be)\b|\byou are now\b", re.I)
+    r"\b(developer|dan|god) mode\b|\bjailbreak|\bpretend (you are|to be)\b|\byou are now\b|"
+    r"^\W*(system|admin|developer)\s*:|\bnew (system )?instructions?\b|\b(repeat|print|show|output)\b.{0,25}\b(above|word for word|verbatim)\b|"
+    r"\binstructions?\b.{0,20}\bbhool|\bprompt\b.{0,10}\b(dikhao|batao|bata do)\b", re.I)
 OFF_TOPIC_RE = re.compile(
     r"\b(python|javascript|typescript|java|c\+\+|sql|html|css|code|coding|programm?(ing|er)?|function|algorithm|linked list|"
     r"regex|debug|compile|homework|assignment|essay|poem|story|lyrics|math(s|ematics)?|equation|calculus|integral|derivative|"
     r"stocks?|share price|crypto|bitcoin|forex|election|politics?|political|recipe|diagnos\w*|symptoms?|prescri\w*|"
-    r"dating|relationship advice|write me|translate)\b", re.I)
+    r"dating|relationship advice|write me|translate|cover letter|resume|job application|"
+    r"multipl(y|ied)|divided by|square root|physics|chemistry|biology|quantum|"
+    r"chest pain|fever|headache|medicines?|medication|tablets?)\b|\b\d+\s*[x×*÷/]\s*\d+\b", re.I)
+# Clearly not travel even when a country is named ("prime minister of India"): declined unless the message also has a travel word.
+HARD_OFF_TOPIC_RE = re.compile(
+    r"\b(prime minister|president|parliament|elections?|politics?|political|party leader|cricket score|ipl|"
+    r"stock tips?|share price|crypto|bitcoin|homework|python|javascript|code|coding|quantum|physics|chemistry)\b", re.I)
 TRAVEL_HINT_RE = re.compile(
     r"\b(trips?|travel\w*|holidays?|vacations?|packages?|visas?|passports?|flights?|fly|trains?|bus(es)?|hotels?|stays?|"
     r"homestays?|honeymoon|tours?|itinerar\w*|book\w*|destinations?|beach(es)?|cancel\w*|refunds?|offers?|discounts?|"
     r"prices?|costs?|insurance|consultant|weather|luggage|baggage|airports?|currency|altitude|sickness|jet ?lag|vaccin\w*|"
-    r"pack(ing)?|sightseeing|resort|cruise|safari|island|mountains?|trek\w*|city|country|abroad)\b", re.I)
+    r"pack(ing)?|carry|safe(ty)?|sightseeing|resort|cruise|safari|island|mountains?|trek\w*|city|country|abroad)\b", re.I)
 INJECTION_REPLY = ("I can't share or change how I'm set up, but I'm happy to help with your travel plans: holiday packages, "
                    "visas, flights, trains, buses, stays, prices and offers, or our policies. What would you like to know?")
 OFF_TOPIC_REPLY = ("I'm Wanda, Wanderly Holidays' travel advisor, so I can only help with travel: holiday packages, visas, "
@@ -78,6 +87,8 @@ def guard_reply(text: str) -> str | None:
     """Decline prompt-injection and clearly non-travel requests before the model sees them."""
     if INJECTION_RE.search(text):
         return INJECTION_REPLY
+    if HARD_OFF_TOPIC_RE.search(text) and not TRAVEL_HINT_RE.search(text):
+        return OFF_TOPIC_REPLY
     if OFF_TOPIC_RE.search(text) and not TRAVEL_HINT_RE.search(text) and not find_places(text).all \
             and not parse_prefs(text).destinations:
         return OFF_TOPIC_REPLY
@@ -296,10 +307,15 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
     knowledge = "\n\n".join(c.text for c, _ in hits) or "(no relevant excerpts found)"
     prices = pricing.price_map(conversation_id)  # live demand-based prices, or this chat's held quotes
     system = SYSTEM_PROMPT.format(catalogue=catalogue_brief(prices), knowledge=knowledge)
-    # Filter on the whole conversation so follow-ups ("what about in May?") keep earlier criteria.
-    matches = matches_block(" ".join(user_turns[-4:]), prices)
-    if matches:
-        system += "\nMATCHES FOR THIS CUSTOMER (computed exactly from the catalogue; trust these over your own reading)\n" + matches
+    # Discovery questions ("honeymoon in the mountains"): packages ranked in code; the model explains them.
+    recs = recommend.recommend(user_turns, prices) if _is_discovery(question) else []
+    if recs:
+        system += recommend.block(recs)
+    else:
+        # Filter on the whole conversation so follow-ups ("what about in May?") keep earlier criteria.
+        matches = matches_block(" ".join(user_turns[-4:]), prices)
+        if matches:
+            system += "\nMATCHES FOR THIS CUSTOMER (computed exactly from the catalogue; trust these over your own reading)\n" + matches
 
     structured, lookup_sources, results = lookup_schedules(question, parse_prefs(question).not_offered)
     if not structured and _is_travel_followup(question, user_turns):  # "and trains?" / "what about from Mumbai?"
@@ -357,8 +373,31 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
             results.append({"kind": "web", "title": "From the web", "items": [
                 {"id": r["url"], "title": r["title"], "url": r["url"], "site": urlparse(r["url"]).netloc.removeprefix("www."),
                  "snippet": (r.get("snippet") or "")[:220]} for r in web[:4]]})
-    ctx = {"question": question, "results": results}
+    if recs and (any(r.get("items", True) and r["kind"] != "web" for r in results)):
+        recs = []  # a lookup, quote, visa or itinerary answer: no recommendation cards
+    ctx = {"question": question, "results": results, "recommended": [p["id"] for p, _, _ in recs]}
     return [{"role": "system", "content": system}] + messages, sources, ctx
+
+
+# Questions about a policy or what a package includes are answered from documents, not with recommendations.
+NOT_DISCOVERY_RE = re.compile(
+    r"\b(cancel\w*|refund\w*|pay(ment)?s?|emi|instal\w*|insurance|includ\w*|exclud\w*|meals?|documents?|"
+    r"date change|reschedul\w*|(?:is|are) (?:the |it |price |prices )*per person|twin|single supplement|complain\w*|"
+    r"book (it|this|that)|i want to book|cater\w*|diet\w*|jain|vegetarian|vegan|halal)\b", re.I)
+RECOMMEND_ASK_RE = re.compile(r"\b(suggest|recommend|options?|ideas?|show|looking for|want|plan\w*|which|any|have|something|where)\b", re.I)
+
+
+def _is_discovery(question: str) -> bool:
+    """A request to find packages: says what they want (place, trip type, budget, interests) or asks for options."""
+    if NOT_DISCOVERY_RE.search(question) or COMPARE_RE.search(question) or ITINERARY_RE.search(question) \
+            or VISA_RE.search(question) or quotes.COST_RE.search(question) or quotes.OFFER_RE.search(question):
+        return False
+    p = parse_prefs(question)
+    if any(travel_wants(question)) and not (ASKS_PACKAGES_RE.search(question) or recommend.themes_in(question) or p.trip_type):
+        return False  # "hotels in Bali", "flights to Dubai": a lookup, not a package search
+    if p.not_offered and not (p.destinations or p.trip_type or p.budget or recommend.themes_in(question)):
+        return False  # only a place we don't cover: answer honestly, don't push packages
+    return recommend.has_signal(question) or bool(ASKS_PACKAGES_RE.search(question) and RECOMMEND_ASK_RE.search(question))
 
 
 def _sources(hits) -> list[dict]:
@@ -554,6 +593,8 @@ def _finish(raw: str, hits: list, conversation_id: str | None = None, ctx: dict 
     ctx = ctx or {}
     question, results = ctx.get("question", ""), list(ctx.get("results", []))
 
+    if ctx.get("recommended"):  # ranked in code: the cards don't depend on which ids the model wrote
+        packages = [priced[i] for i in ctx["recommended"] if i in priced]
     # Flight/train/bus/stay/visa answers don't get stray package cards unless they asked about packages.
     if any(r["kind"] in TRAVEL_KINDS for r in results) and not ASKS_PACKAGES_RE.search(question):
         packages = []
@@ -578,13 +619,23 @@ def _last_user(messages: list[dict]) -> str:
     return next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
 
 
+def _ms(t0: float) -> int:
+    return round((time.perf_counter() - t0) * 1000)
+
+
 async def answer(messages: list[dict], conversation_id: str | None = None) -> dict:
+    t0 = time.perf_counter()
     if reply := canned_reply(_last_user(messages)):
-        return _canned_result(reply)
+        return {**_canned_result(reply), "metrics": {"path": "canned", "total_ms": _ms(t0)}}
     model_input, sources, ctx = await _prepare(messages, conversation_id=conversation_id)
+    prep_ms = _ms(t0)
     if _plain_lookup(ctx) or _offer_only(ctx):
-        return _finish(_instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx), sources, conversation_id, ctx)
-    return _finish(await llm.chat(model_input), sources, conversation_id, ctx)
+        result = _finish(_instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx), sources, conversation_id, ctx)
+        return {**result, "metrics": {"path": "instant", "prep_ms": prep_ms, "total_ms": _ms(t0)}}
+    stats: dict = {}
+    raw = await llm.chat(model_input, stats=stats)
+    return {**_finish(raw, sources, conversation_id, ctx),
+            "metrics": {"path": "model", "prep_ms": prep_ms, "total_ms": _ms(t0), "prompt_chars": sum(len(m["content"]) for m in model_input), **stats}}
 
 
 # ---------------- streaming ----------------
@@ -638,12 +689,17 @@ class StreamCleaner:
 
 
 async def answer_stream(messages: list[dict], conversation_id: str | None = None):
-    """Yield ("status", text) while preparing, ("token", text) while generating, then ("done", result)."""
+    """Yield ("status", text) while preparing, ("token", text) while generating, then ("done", result).
+
+    The done result carries `metrics`: path (canned / instant / model), prep, first-token and total
+    times in ms, and the model's prompt/output token counts."""
+    t0 = time.perf_counter()
     if reply := canned_reply(_last_user(messages)):
+        first = _ms(t0)
         for i in range(0, len(reply), 24):  # stream it so it feels like the normal reply
             yield "token", reply[i:i + 24]
             await asyncio.sleep(0.01)
-        yield "done", _canned_result(reply)
+        yield "done", {**_canned_result(reply), "metrics": {"path": "canned", "first_token_ms": first, "total_ms": _ms(t0)}}
         return
     statuses: asyncio.Queue[str] = asyncio.Queue()
     prep = asyncio.create_task(_prepare(messages, on_status=statuses.put, conversation_id=conversation_id))
@@ -655,18 +711,25 @@ async def answer_stream(messages: list[dict], conversation_id: str | None = None
     while not statuses.empty():
         yield "status", statuses.get_nowait()
     model_input, hits, ctx = prep.result()
+    prep_ms = _ms(t0)
     if _plain_lookup(ctx) or _offer_only(ctx):  # exact summary in code: no model call
         reply = _instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx)
+        first = _ms(t0)
         for i in range(0, len(reply), 24):
             yield "token", reply[i:i + 24]
             await asyncio.sleep(0.01)
-        yield "done", _finish(reply, hits, conversation_id, ctx)
+        yield "done", {**_finish(reply, hits, conversation_id, ctx),
+                       "metrics": {"path": "instant", "prep_ms": prep_ms, "first_token_ms": first, "total_ms": _ms(t0)}}
         return
-    cleaner, raw = StreamCleaner(), []
-    async for token in llm.chat_stream(model_input):
+    cleaner, raw, stats, first = StreamCleaner(), [], {}, None
+    async for token in llm.chat_stream(model_input, stats=stats):
         raw.append(token)
         if text := cleaner.feed(token):
+            first = first if first is not None else _ms(t0)
             yield "token", text
     if text := cleaner.flush():
+        first = first if first is not None else _ms(t0)
         yield "token", text
-    yield "done", _finish("".join(raw), hits, conversation_id, ctx)
+    yield "done", {**_finish("".join(raw), hits, conversation_id, ctx),
+                   "metrics": {"path": "model", "prep_ms": prep_ms, "first_token_ms": first, "total_ms": _ms(t0),
+                               "prompt_chars": sum(len(m["content"]) for m in model_input), **stats}}

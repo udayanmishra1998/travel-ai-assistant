@@ -300,3 +300,42 @@ def _insights(cur, destinations, opportunities, trending, gaps, intents, travel)
     if po:
         out.append(f"{po['count']} questions were about price and offers. Promotions are a strong lever for campaigns.")
     return out
+
+
+# ---------------- performance (G14) ----------------
+FIRST_TOKEN_TARGET_MS = 3000
+TOTAL_TARGET_MS = 15000
+
+
+def _percentile(values: list[int], q: float) -> int | None:
+    if not values:
+        return None
+    v = sorted(values)
+    return v[min(len(v) - 1, int(round(q * (len(v) - 1))))]
+
+
+def performance(days: int = 7) -> dict:
+    """Latency and token use per answer path, from request_log (real requests only; seeded chats have no timings)."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM request_log WHERE created_at >= ?", (since,))]
+    out = []
+    for path, label in (("model", "Model-written answers"), ("instant", "Instant answers (code)"), ("canned", "Fixed replies")):
+        rs = [r for r in rows if r["path"] == path]
+        if not rs:
+            continue
+        ft = [r["first_token_ms"] for r in rs if r["first_token_ms"] is not None]
+        tot = [r["total_ms"] for r in rs if r["total_ms"] is not None]
+        pt = [r["prompt_tokens"] for r in rs if r["prompt_tokens"]]
+        out.append({
+            "path": path, "label": label, "requests": len(rs),
+            "first_token_p50": _percentile(ft, .5), "first_token_p90": _percentile(ft, .9),
+            "total_p50": _percentile(tot, .5), "total_p90": _percentile(tot, .9),
+            "first_token_ok": round(100 * sum(x <= FIRST_TOKEN_TARGET_MS for x in ft) / len(ft)) if ft else None,
+            "total_ok": round(100 * sum(x <= TOTAL_TARGET_MS for x in tot) / len(tot)) if tot else None,
+            "prompt_tokens_avg": round(sum(pt) / len(pt)) if pt else None,
+            "output_tokens_avg": round(sum(r["output_tokens"] or 0 for r in rs) / len(rs)) if pt else None,
+            "prompt_eval_share": round(100 * sum(r["prompt_eval_ms"] or 0 for r in rs) / max(sum(tot), 1)) if pt else None,
+        })
+    return {"days": days, "requests": len(rows), "targets": {"first_token_ms": FIRST_TOKEN_TARGET_MS, "total_ms": TOTAL_TARGET_MS},
+            "paths": out}

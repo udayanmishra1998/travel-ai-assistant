@@ -97,6 +97,23 @@ CREATE TABLE IF NOT EXISTS document_history (
     version INTEGER,
     created_at TEXT NOT NULL
 );
+-- One row per chat request: how long it took and how many tokens the model used.
+CREATE TABLE IF NOT EXISTS request_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT,
+    message_id INTEGER,
+    path TEXT,                               -- canned | instant | model
+    prep_ms INTEGER,                         -- retrieval + lookups before the model starts
+    first_token_ms INTEGER,                  -- streaming only
+    total_ms INTEGER,
+    prompt_tokens INTEGER,
+    output_tokens INTEGER,
+    prompt_eval_ms INTEGER,                  -- model time reading the prompt
+    eval_ms INTEGER,                         -- model time writing the answer
+    prompt_chars INTEGER,
+    model TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -224,3 +241,12 @@ def add_lead(**fields) -> int:
 def list_leads(limit: int = 200) -> list[dict]:
     with connect() as c:
         return [dict(r) for r in c.execute("SELECT * FROM leads ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def log_request(conversation_id: str, message_id: int | None, m: dict) -> None:
+    cols = ("path", "prep_ms", "first_token_ms", "total_ms", "prompt_tokens", "output_tokens", "prompt_eval_ms",
+            "eval_ms", "prompt_chars", "model")
+    with connect() as c:
+        c.execute(f"INSERT INTO request_log(conversation_id, message_id, {', '.join(cols)}, created_at) "
+                  f"VALUES (?, ?, {', '.join('?' * len(cols))}, ?)",
+                  (conversation_id, message_id, *[m.get(k) for k in cols], now()))

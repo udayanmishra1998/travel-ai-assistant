@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import ContentPanel from '../components/ContentPanel'
+import PerformancePanel from '../components/PerformancePanel'
 import ReactMarkdown from 'react-markdown'
 import {
   Bar,
@@ -588,6 +589,7 @@ export default function AdminPage() {
             </table>
           </div>
         </Panel>
+        <PerformancePanel />
         <ContentPanel />
       </div>
     </section>

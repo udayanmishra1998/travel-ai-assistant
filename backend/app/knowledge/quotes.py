@@ -18,14 +18,14 @@ WORD_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "sev
 _N = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
 ADULTS_RE = re.compile(_N + r"\s*(?:adults?|people|persons?|pax|travell?ers|guests|of us|friends)\b", re.I)
 KIDS_RE = re.compile(_N + r"\s*(?:kids?|child(?:ren)?|infants?)\b", re.I)
-FAMILY_RE = re.compile(r"\bfamily of\s+" + _N, re.I)
+FAMILY_RE = re.compile(r"\b(?:family|group|party|team) of\s+" + _N, re.I)
 COUPLE_RE = re.compile(r"\b(couple|two of us|honeymoon|my (wife|husband|partner|spouse)|newly ?weds?)\b", re.I)
 SOLO_RE = re.compile(r"\b(solo|alone|just me|by myself|single (traveller|person|occupancy)|one person|1 person)\b", re.I)
 
 COST_RE = re.compile(
     r"\b(total|quote|how much (will|would|does|is|for)|cost (for|of)|price for|what('?s| is| will be) the (price|cost)|"
     r"for \d+ (adults?|people|persons?|pax|travell?ers)|per couple|for (a|the) couple|for (my|our) family|single supplement)\b", re.I)
-OFFER_RE = re.compile(r"\b(offers?|discounts?|deals?|promo(tion)?s?|sale|coupons?|savings?|cheaper)\b", re.I)
+OFFER_RE = re.compile(r"\b(offers?|discounts?|deals?|promo(tion)?s?|sale|coupons?|savings?|cheaper|stays? (?:for )?free|free stays?|complimentary)\b", re.I)
 
 
 def _num(s: str) -> int:

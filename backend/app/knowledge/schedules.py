@@ -129,10 +129,15 @@ def find_places(text: str) -> Places:
 
 
 
+FREE_STAY_RE = re.compile(r"\bstays?\s+(?:for\s+)?free\b|\bfree\s+stays?\b", re.I)
+
+
 def wants(text: str) -> tuple[bool, bool, bool, bool]:
     """(flights, trains, buses, stays) the customer is asking about."""
     f, t, b, h = (bool(FLIGHT_WORDS.search(text)), bool(TRAIN_WORDS.search(text)),
                   bool(BUS_WORDS.search(text)), bool(HOTEL_WORDS.search(text)))
+    if h and FREE_STAY_RE.search(text) and not re.search(r"\b(hotels?|resorts?|homestays?|hostels?|villas?)\b", text, re.I):
+        h = False  # "can my kid stay free?" asks about an offer, not for hotels
     if b and not re.search(r"\b(trains?|rail|railway)\b", text, re.I):
         t = False  # "AC sleeper bus" is a bus, not a train
     if not (f or t or b or h) and REACH_WORDS.search(text):

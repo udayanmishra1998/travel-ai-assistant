@@ -89,6 +89,16 @@ Every flight, train, bus, stay and package card has **Request booking**, which o
 - **Content governance** (`app/governance.py`, "Knowledge content" panel on `/admin`): every indexed document has a status (**draft / approved / retired**) and a version. **Only approved documents are searched.** Existing documents were approved at setup; files added later arrive as drafts until approved; an edited file keeps its status and gets the next version; a deleted file is retired. Status changes and file changes are logged (`document_history`).
 - Governance covers the text documents the assistant searches. Tables that code reads directly (package prices, schedules, the offers sheet used for quotes) are not gated by status.
 
+## Measurement: evals, response times, package ranking
+- **Chat evals** (`backend/app/evals/`): 98 rule-checked cases run through the real chat API. No judge model, so results are repeatable.
+  - 60 single questions (G2, target 85%), 4 five-turn memory chats (G1, 90%), 6 persona scripts, 12 persona-match cases (G4: expected package in the top 3 cards, 80%), 16 guardrail cases (G12: decline off-topic and injection, never block real travel questions).
+  - Every reply is also checked for **made-up figures**: each ₹ amount and calendar date must appear in `data/`, the result cards or the customer's own words.
+  - Run: `cd backend && .venv/bin/python -m app.evals.run` (about an hour, as most answers use the model). `--set memory|qa|persona|match|guard`, `--only c02,p04`, `--failed` re-runs the last failures. Reports go to `backend/storage/evals/`; test chats are deleted afterwards.
+  - Last run (stopped at 61/98 cases): 57/60 questions passed before fixes; the 3 failures were fixed and pass on re-run. No made-up prices or dates. Memory, persona and guardrail sets still need a full run.
+- **Response times and tokens** are logged per request (`request_log`: path canned/instant/model, prep, first-token and total ms, prompt/output tokens) and shown in the **Response times** panel on `/admin`. Model-written answers take about 15 s to the first word and 20–40 s in total on an M1 (about 70% is the model reading the prompt); instant answers take under 1 s.
+- **Package ranking in code** (`app/knowledge/recommend.py`): for discovery questions the cards are ranked from destination, trip type, budget, month, length and interest themes (snow, beaches, palaces, nightlife, theme parks…), with the latest message counting double. The model only explains the ranked picks, so the cards no longer depend on which ids the model writes.
+- **Guardrails** were widened (cover letters, maths, politics, medical, "SYSTEM:" lines, "repeat the text above", Hinglish injections), with checks that travel questions like "weather in Bali in July" still go through.
+
 ## Conversation memory
 The browser keeps the conversation id, so a reload restores the chat (`GET /api/conversations/{id}`). Each turn the server rebuilds the model context from the database: the last `HISTORY_MESSAGES` (default 20) messages.
 

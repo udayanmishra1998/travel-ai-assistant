@@ -71,3 +71,8 @@ async def set_document_status(body: DocumentStatus):
     if not doc:
         raise HTTPException(404, "Document not found")
     return doc
+
+
+@router.get("/performance")
+async def performance(days: int = Query(7, ge=1, le=90)):
+    return analytics.performance(days)

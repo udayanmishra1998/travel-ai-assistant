@@ -119,6 +119,8 @@ def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
         answered=int(answered),
         web_used=int(any(s.get("category") == "web" for s in result["sources"])),
     )
+    if result.get("metrics"):
+        db.log_request(req.conversation_id, message_id, result["metrics"])
 
     reason = tagging.handover_reason(tags, answered)
     found_options = any(r["kind"] in ("flights", "trains", "buses", "stays") and r.get("items") for r in result.get("results", []))

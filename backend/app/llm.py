@@ -44,15 +44,31 @@ def _chat_body(messages: list[dict], temperature: float, stream: bool) -> dict:
     }
 
 
-async def chat(messages: list[dict], temperature: float = 0.3) -> str:
+def _stats(data: dict, stats: dict | None) -> None:
+    """Copy Ollama's token counts and timings (nanoseconds) from the final response into `stats`."""
+    if stats is None:
+        return
+    stats.update({
+        "model": data.get("model"),
+        "prompt_tokens": data.get("prompt_eval_count"),
+        "output_tokens": data.get("eval_count"),
+        "prompt_eval_ms": round((data.get("prompt_eval_duration") or 0) / 1e6),
+        "eval_ms": round((data.get("eval_duration") or 0) / 1e6),
+        "load_ms": round((data.get("load_duration") or 0) / 1e6),
+    })
+
+
+async def chat(messages: list[dict], temperature: float = 0.3, stats: dict | None = None) -> str:
     s = get_settings()
     async with httpx.AsyncClient(timeout=s.ollama_timeout_seconds) as client:
         r = await client.post(f"{s.ollama_base_url}/api/chat", json=_chat_body(messages, temperature, False))
         r.raise_for_status()
-        return r.json()["message"]["content"]
+        data = r.json()
+        _stats(data, stats)
+        return data["message"]["content"]
 
 
-async def chat_stream(messages: list[dict], temperature: float = 0.3):
+async def chat_stream(messages: list[dict], temperature: float = 0.3, stats: dict | None = None):
     """Yield content tokens as Ollama generates them (NDJSON stream)."""
     s = get_settings()
     async with httpx.AsyncClient(timeout=s.ollama_timeout_seconds) as client:
@@ -67,4 +83,5 @@ async def chat_stream(messages: list[dict], temperature: float = 0.3):
                 if token := data.get("message", {}).get("content"):
                     yield token
                 if data.get("done"):
+                    _stats(data, stats)
                     break
