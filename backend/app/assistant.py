@@ -115,14 +115,31 @@ def reload_index():
     _index = Index.load()
 
 
+# Everyday phrasing -> the words our policy documents use. Added to the search query only.
+QUERY_SYNONYMS = [
+    (re.compile(r"\b(call(ing)? off|back(ing)? out|drop(ping)? out|can'?t (go|travel|make it)|not able to (go|travel))\b", re.I), "cancellation charges"),
+    (re.compile(r"\b(money back|get .{0,12}back|reimburs)", re.I), "refund"),
+    (re.compile(r"\b(instal+ments?|pay in parts|part payment|upfront|advance)\b", re.I), "payment schedule"),
+    (re.compile(r"\b(newly ?weds?|newly married|just married|anniversary)\b", re.I), "Honeymoon Special promotion current offers"),
+    (re.compile(r"\b(postpone|move my dates?|shift (my|the) (trip|dates?)|reschedul)", re.I), "date change rescheduling"),
+    (re.compile(r"\b(medical|hospital|sick|illness|lost luggage)\b", re.I), "travel insurance"),
+]
+
+
+def _expand_query(query: str) -> str:
+    extra = [words for rx, words in QUERY_SYNONYMS if rx.search(query)]
+    return f"{query} {' '.join(extra)}" if extra else query
+
+
 async def _retrieve(query: str, k: int = 5):
     index = get_index()
     if index is None:
         return []
+    query = _expand_query(query)
     qvec = None
     if index.vectors is not None:
         try:
-            qvec = np.array((await llm.embed([query]))[0], dtype=np.float32)
+            qvec = np.array((await llm.embed(["search_query: " + query]))[0], dtype=np.float32)  # nomic task prefix
         except Exception:  # noqa: BLE001  fall back to keywords
             qvec = None
     return index.search(query, qvec, k=k)
@@ -185,6 +202,41 @@ The customer sees a visa checklist card ({dest}) with documents, fees and proces
 in 1-2 sentences and point them to the checklist; don't repeat the document list."""
 
 
+# ---------------- cancellation charge, computed ----------------
+CANCEL_Q_RE = re.compile(r"\b(cancel|call(ing)? off|back(ing)? out|drop(ping)? out)", re.I)
+DAYS_BEFORE_RE = re.compile(r"(\d{1,3})\s*(?:days?)\b", re.I)
+SLAB_RE = re.compile(r"-\s*(?:More than (\d+)|(\d+) to (\d+)|(\d+) days or fewer)[^:]*:\s*(\d+)%", re.I)
+
+
+def _cancellation_slabs() -> list[tuple[int, int, int]]:
+    """(min_days, max_days, pct) parsed from the cancellation policy document."""
+    index = get_index()
+    text = next((c.text for c in (index.chunks if index else []) if "cancellation_policy" in c.source), "")
+    out = []
+    for more, lo, hi, fewer, pct in SLAB_RE.findall(text):
+        if more:
+            out.append((int(more) + 1, 10_000, int(pct)))
+        elif lo:
+            out.append((int(lo), int(hi), int(pct)))
+        else:
+            out.append((0, int(fewer), int(pct)))
+    return out
+
+
+def cancellation_note(question: str) -> str:
+    """'Cancel 20 days before' -> the exact slab, so the model doesn't misread the table."""
+    if not CANCEL_Q_RE.search(question) or not (m := DAYS_BEFORE_RE.search(question)):
+        return ""
+    days = int(m.group(1))
+    for lo, hi, pct in _cancellation_slabs():
+        if lo <= days <= hi:
+            band = f"more than {lo - 1} days" if hi == 10_000 else f"{lo} to {hi} days" if lo else f"{hi} days or fewer"
+            return (f"\n\nCANCELLATION CHARGE (computed from the Cancellation Policy; state exactly this): cancelling {days} days "
+                    f"before departure falls in the '{band}' slab: {pct}% of the package cost per person. Airline tickets, visa "
+                    f"fees and non-refundable hotels follow supplier rules.")
+    return ""
+
+
 async def _prepare(messages: list[dict], on_status=None, conversation_id: str | None = None) -> tuple[list[dict], list[dict], dict]:
     """Build the model input and return it with the sources used and the structured results for UI cards.
 
@@ -226,6 +278,7 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
             results.append({"kind": "visa", "title": f"Visa checklist · {c['destination']}", **c})
         if cards:
             system += VISA_NOTE.format(dest=", ".join(c["destination"] for c in cards))
+    system += cancellation_note(question)
 
     sources = _sources(hits) if not lookup_sources else lookup_sources  # schedule answers cite the schedule data only
     reason = websearch.should_search(question, [c.text for c, _ in hits], bool(structured), parse_prefs(question).not_offered)

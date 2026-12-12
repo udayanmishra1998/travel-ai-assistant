@@ -23,7 +23,8 @@ async def build() -> Index:
         print(f"Embedding with {s.ollama_embed_model}...")
         vecs = []
         for i in range(0, len(chunks), 32):
-            vecs += await llm.embed([c.text for c in chunks[i:i + 32]])
+            # nomic-embed-text is trained with task prefixes: documents and queries are embedded differently
+            vecs += await llm.embed(["search_document: " + c.text for c in chunks[i:i + 32]])
         vectors, model = np.array(vecs, dtype=np.float32), s.ollama_embed_model
     else:
         print(f"Embedding model '{s.ollama_embed_model}' not found in Ollama: keyword search only.")
