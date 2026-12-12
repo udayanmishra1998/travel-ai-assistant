@@ -383,11 +383,28 @@ def _route_title(kind: str, p: Places, text: str) -> str:
     return f"{label} · {p.dest_name or p.origin_name}"
 
 
-def lookup(text: str) -> tuple[str, list[dict], list[dict]]:
+_NOT_PLACES = {"book", "go", "travel", "reach", "visit", "get", "see", "fly", "the", "a", "an", "my", "our", "your", "me",
+               "us", "india", "stay", "do", "be", "check", "know", "find", "and", "from", "any", "some"}
+
+
+def unknown_destination(text: str, p: Places, not_offered: list[str] | None = None) -> str | None:
+    """A destination the customer named that our schedules don't cover ('flights to Tokyo')."""
+    if p.dest:
+        return None
+    if not_offered:
+        return not_offered[0]
+    m = re.search(r"\b(?:to|in|for)\s+([A-Za-z][A-Za-z]+(?:\s+[A-Z][a-z]+)?)", text)
+    if m and m.group(1).lower() not in ALIASES and m.group(1).split()[0].lower() not in _NOT_PLACES:
+        return m.group(1).title()
+    return None
+
+
+def lookup(text: str, not_offered: list[str] | None = None) -> tuple[str, list[dict], list[dict]]:
     """Matching rows for the question: (prompt block, sources used, structured results for UI cards)."""
     p = find_places(text)
     if not p.all:
         return "", [], []
+    missing_dest = unknown_destination(text, p, not_offered)
     want_f, want_t, want_b, want_h = wants(text)
     reach_only = not (FLIGHT_WORDS.search(text) or TRAIN_WORDS.search(text) or BUS_WORDS.search(text) or HOTEL_WORDS.search(text))
     asked = requested_count(text)
@@ -402,7 +419,7 @@ def lookup(text: str) -> tuple[str, list[dict], list[dict]]:
     for wanted, kind, find, to_item, fmt, title, src in specs:
         if not wanted:
             continue
-        rows = find(text, p)
+        rows = [] if missing_dest else find(text, p)  # never show "from Delhi to anywhere" for an uncovered destination
         if not rows and reach_only:
             continue  # "how do I reach X": only mention modes we actually have
         if rows:
@@ -417,6 +434,12 @@ def lookup(text: str) -> tuple[str, list[dict], list[dict]]:
             _, label = requested_stay_types(text) if kind == "stays" else (None, None)
             what = label or title.lower()
             blocks.append(f"{title}: we have no {what} in our data for {', '.join(p.all)}. Say so honestly and offer a consultant.")
+            # Empty result: not shown as a card, but lets the assistant say exactly what's missing.
+            where = missing_dest or (_route_title(kind, p, text).split("·")[-1].strip() if kind != "stays" else (p.dest_name or p.origin_name or ""))
+            if missing_dest:
+                blocks[-1] = f"{title}: we have no {what} to {missing_dest} in our data. Say so honestly and offer a consultant."
+            results.append({"kind": kind, "title": _route_title(kind, p, text), "total": 0, "items": [], "missing": what,
+                            "where": where})
         sources.append({"source": src, "title": title.title(), "category": src.split("/")[0]})
     if not blocks:
         return "", [], []

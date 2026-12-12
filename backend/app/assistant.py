@@ -15,7 +15,7 @@ from .knowledge.catalogue import catalogue_brief, get_package
 from .knowledge.index import Index
 from . import websearch
 from .knowledge.matcher import matches_block, parse_prefs
-from .knowledge.schedules import find_places, lookup as lookup_schedules, wants as travel_wants
+from .knowledge.schedules import find_places, lookup as lookup_schedules, requested_count, wants as travel_wants
 
 PKG_RE = re.compile(r"PKG-[A-Z]{2}-\d{3}")
 PACKAGES_LINE_RE = re.compile(r"^\s*[*_`]*\s*PACKAGES\s*:[*_`]*\s*(.*)$", re.MULTILINE | re.IGNORECASE)
@@ -204,13 +204,13 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
     if matches:
         system += "\nMATCHES FOR THIS CUSTOMER (computed exactly from the catalogue; trust these over your own reading)\n" + matches
 
-    structured, lookup_sources, results = lookup_schedules(question)
+    structured, lookup_sources, results = lookup_schedules(question, parse_prefs(question).not_offered)
     if not structured and _is_travel_followup(question, user_turns):  # "and trains?" / "what about from Mumbai?"
         structured, lookup_sources, results = lookup_schedules(" ".join(user_turns[-2:]))
     if structured:
         system += "\n\nLOOKUP RESULTS\n" + structured
-    if results:
-        system += CARDS_NOTE.format(kinds=", ".join(r["kind"] for r in results))
+    if any(r["items"] for r in results):
+        system += CARDS_NOTE.format(kinds=", ".join(r["kind"] for r in results if r["items"]))
     if ITINERARY_RE.search(question) and not COMPARE_RE.search(question):
         priced = pricing.priced_packages(conversation_id)
         pkg = (_packages_named(question, priced) or [None])[0] or _last_shown_package(conversation_id, priced)
@@ -299,6 +299,77 @@ def _cards_summary(results: list[dict]) -> str:
     return " ".join(parts)
 
 
+# ---------------- instant answers for plain lookups ----------------
+# "Flights from Delhi to Bali", "homestays in Udaipur": the cards carry the answer, so a short
+# summary written in code is instant and exact. Questions that need judgement still go to the model.
+NEEDS_MODEL_RE = re.compile(
+    r"\b(which|should|recommend|suggest|better|best (for|option|way)|why|worth|safe|advice|advise|explain|"
+    r"difference|compare|vs|versus|tell me (about|more)|what (is|are) the (best|good)|good for|suitable|"
+    r"plan|itinerar|visa|package|holiday|honeymoon|tour|trip|budget for|how much (will|would)|total cost)\b", re.I)
+LOOKUP_KINDS = ("flights", "trains", "buses", "stays")
+
+
+def _plain_lookup(ctx: dict) -> bool:
+    q = ctx.get("question", "")
+    results = ctx.get("results", [])
+    return (bool(results) and all(r["kind"] in LOOKUP_KINDS for r in results)
+            and len(q.split()) <= 20 and not NEEDS_MODEL_RE.search(q))
+
+
+def _instant_reply(ctx: dict) -> str:
+    """Exact one-paragraph summary of lookup results (and of anything we don't have)."""
+    q = ctx.get("question", "")
+    asked = requested_count(q)
+    parts: list[str] = []
+    found = [r for r in ctx["results"] if r["items"]]
+    for r in ctx["results"]:
+        items, kind = r["items"], r["kind"]
+        if not items:
+            parts.append(f"We don't have {r['missing']} for {r['where']} in our data." if r.get("where") else f"We don't have {r['missing']} in our data.")
+            continue
+        n = r["total"]
+        if kind == "stays":
+            label = r["title"].split(" in ")[0].lower()
+            where = r["title"].split(" in ", 1)[-1]
+            noun = label if n != 1 else {"hotels": "hotel", "stays": "place to stay", "homestays": "homestay",
+                                          "hostels": "hostel", "villas": "villa", "guesthouses": "guesthouse",
+                                          "resorts": "resort", "service apartments": "service apartment",
+                                          "houseboats": "houseboat", "boutique hotels": "boutique hotel",
+                                          "heritage stays": "heritage stay"}.get(label, label)
+            line = f"I found **{n} {noun}** in {where}, from **₹{min(i['fare'] for i in items):,}/night**."
+            top = max(items, key=lambda i: (i["rating"], -i["fare"]))
+            line += f" Top rated: {top['name']} ({top['rating']}★, {top['area']})."
+        else:
+            route = r["title"].split("·")[-1].strip()
+            route = route if "→" in route else f"from {route}" if "from" in q.lower() else f"to {route}"
+            noun = {"flights": ("flight", "flights"), "trains": ("train", "trains"), "buses": ("bus", "buses")}[kind][n != 1]
+            line = f"I found **{n} {noun}** {'for ' if '→' in route else ''}{route}."
+            priced = [i for i in items if i.get("fare")]
+            cheapest = min(priced, key=lambda i: i["fare"]) if priced else None
+            fastest = min(items, key=lambda i: i["duration_min"])
+            def name(i):
+                return {"flights": lambda: f"{i['airline']} {i['flight_no']}", "trains": lambda: i["name"],
+                        "buses": lambda: f"{i['operator']} · {i['bus_type']}"}[kind]()
+            if n == 1:
+                line = f"I found **1 {noun}** {'for ' if '→' in route else ''}{route}: {name(items[0])}, {items[0]['departure']} → {items[0]['arrival']}" + \
+                       (f", from ₹{items[0]['fare']:,}." if items[0].get("fare") else ".")
+            else:
+                if cheapest:
+                    extra = (" non-stop" if kind == "flights" and cheapest["stops"] == 0 else
+                             f", 1 stop via {cheapest['via']}" if kind == "flights" else "")
+                    line += f" Cheapest: {name(cheapest)} at **₹{cheapest['fare']:,}**{extra}."
+                if fastest is not cheapest:
+                    line += f" Fastest: {name(fastest)}, {fastest['duration']}" + (" non-stop." if kind == "flights" and fastest["stops"] == 0 else ".")
+        if asked and r["total"] < asked:
+            line += f" You asked for {asked}; that's all we have."
+        parts.append(line)
+    if found:
+        parts.append("Tap **Request booking** on any option and a travel consultant will confirm live availability and book it.")
+    else:
+        parts.append("A travel consultant can look for other options for you.")
+    return " ".join(parts)
+
+
 def _packages_named(text: str, priced: dict[str, dict]) -> list[dict]:
     """First package for each destination the customer named, in order."""
     out = []
@@ -340,6 +411,7 @@ def _finish(raw: str, hits: list, conversation_id: str | None = None, ctx: dict 
         if pkg and (card := rich.itinerary_card(pkg)):
             results.append({"kind": "itinerary", "title": f"Day-by-day plan · {pkg['name']}", **card})
             packages = []
+    results = [r for r in results if r.get("items", True)]  # empty lookups only informed the wording
     if any(r["kind"] in ("itinerary", "compare") for r in results):
         packages = []  # the timeline / table already shows the package
     return {"reply": _trim_for_cards(reply, results), "packages": packages, "sources": hits[:4], "results": results}
@@ -353,6 +425,8 @@ async def answer(messages: list[dict], conversation_id: str | None = None) -> di
     if reply := canned_reply(_last_user(messages)):
         return _canned_result(reply)
     model_input, sources, ctx = await _prepare(messages, conversation_id=conversation_id)
+    if _plain_lookup(ctx):
+        return _finish(_instant_reply(ctx), sources, conversation_id, ctx)
     return _finish(await llm.chat(model_input), sources, conversation_id, ctx)
 
 
@@ -424,6 +498,13 @@ async def answer_stream(messages: list[dict], conversation_id: str | None = None
     while not statuses.empty():
         yield "status", statuses.get_nowait()
     model_input, hits, ctx = prep.result()
+    if _plain_lookup(ctx):  # exact summary in code: no model call
+        reply = _instant_reply(ctx)
+        for i in range(0, len(reply), 24):
+            yield "token", reply[i:i + 24]
+            await asyncio.sleep(0.01)
+        yield "done", _finish(reply, hits, conversation_id, ctx)
+        return
     cleaner, raw = StreamCleaner(), []
     async for token in llm.chat_stream(model_input):
         raw.append(token)

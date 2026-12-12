@@ -69,6 +69,8 @@ Each reply carries `results`: structured cards built in code from our data (`sch
 | Visa questions | Checklist from `data/visa/visa_requirements.csv`: requirement, documents, fees, processing time, and visa status on our packages |
 | Web fallback | Link cards (site, title, snippet) |
 
+**Instant answers for plain lookups.** When a question is only a lookup ("flights from Delhi to Bali", "homestays in Udaipur", "and from Mumbai?"), the reply is written in code from the results (count, cheapest, fastest or top-rated, "you asked for 5; that's all we have") and the model isn't called, so the answer and cards appear in about a second instead of 25-35 s. Questions that need judgement ("which flight is best for kids?", anything about packages, visas, itineraries or comparisons) still go to the model. A destination we have no schedules for ("flights to Tokyo") is reported as missing rather than showing unrelated routes.
+
 Every flight, train, bus, stay and package card has **Request booking**, which opens the consultant form pre-filled with the destination and the exact option. When cards are shown, the model is told to write only a short summary, and any list it still writes is removed (the cards show the options). Package cards are not attached to flight/train/bus/stay/visa answers unless the customer asked about packages.
 
 ## Conversation memory
