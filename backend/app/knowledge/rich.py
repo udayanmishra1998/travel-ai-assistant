@@ -11,6 +11,7 @@ from functools import lru_cache
 
 from ..config import get_settings
 from .catalogue import load_packages
+from .photos import PACKAGE_PLACES, photo_for
 
 # ---------------- visa ----------------
 
@@ -99,6 +100,18 @@ def itinerary(package_id: str) -> dict | None:
     return {"days": [{**d, "details": " ".join(d["details"])} for d in days], "hotels": hotels}
 
 
+def _day_photos(days: list[dict], hero: dict | None, allowed: set[str] | None = None) -> list[dict]:
+    """A photo per day where the title names a place; skipped if it repeats the hero or the previous day."""
+    out, prev = [], hero
+    for d in days:
+        p = photo_for(d["title"], allowed) or photo_for(d.get("details", ""), allowed)
+        if p and (p == prev or p == hero):
+            p = None
+        out.append({**d, "photo": p})
+        prev = p or prev
+    return out
+
+
 def itinerary_card(pkg: dict) -> dict | None:
     it = itinerary(pkg["id"])
     if not it:
@@ -106,7 +119,8 @@ def itinerary_card(pkg: dict) -> dict | None:
     return {
         "id": pkg["id"], "name": pkg["name"], "destination": pkg["destination"],
         "nights": pkg["nights"], "days_count": pkg["days"], "price": pkg["price"],
-        "image": pkg["image"], "days": it["days"], "hotels": it["hotels"],
+        "image": pkg["image"], "photo": pkg.get("photo"), "hotels": it["hotels"],
+        "days": _day_photos(it["days"], pkg.get("photo"), PACKAGE_PLACES.get(pkg["id"])),
         "departures": pkg["departures"][:4],
     }
 
@@ -117,7 +131,7 @@ def compare_card(pkgs: list[dict]) -> dict:
     """Side-by-side rows for 2-3 (already priced) packages."""
     return {
         "packages": [{
-            "id": p["id"], "name": p["name"], "destination": p["destination"], "image": p["image"],
+            "id": p["id"], "name": p["name"], "destination": p["destination"], "image": p["image"], "photo": p.get("photo"),
             "price": p["price"], "base_price": p.get("base_price", p["price"]),
             "duration": f"{p['nights']}N / {p['days']}D", "trip_type": p["trip_type"],
             "best_season": p["best_season"], "flights": p["flights"], "visa": p["visa"],

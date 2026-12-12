@@ -1,0 +1,362 @@
+{
+ "zermatt": {
+  "file": "photos/zermatt/Matterhorn_March_2019_01.jpg",
+  "title": "File:Matterhorn, March 2019 (01).jpg",
+  "query": "Matterhorn Zermatt",
+  "author": "Liridon",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Matterhorn,_March_2019_(01).jpg"
+ },
+ "jungfraujoch": {
+  "file": "photos/jungfraujoch/Jungfraujoch_Swiss_Helicopter_flight.jpg",
+  "title": "File:Jungfraujoch Swiss Helicopter flight.jpg",
+  "query": "Jungfraujoch",
+  "author": "Mario Lang",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Jungfraujoch_Swiss_Helicopter_flight.jpg"
+ },
+ "lucerne": {
+  "file": "photos/lucerne/Luzern_Kapellbruecke.jpg",
+  "title": "File:Luzern Kapellbruecke.jpg",
+  "query": "Lucerne Chapel Bridge",
+  "author": "Ikiwaner",
+  "license": "CC BY-SA 3.0",
+  "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "source": "https://commons.wikimedia.org/wiki/File:Luzern_Kapellbruecke.jpg"
+ },
+ "interlaken": {
+  "file": "photos/interlaken/ZB_Interregio_mit_HGe_101_bei_Niederried.jpg",
+  "title": "File:ZB Interregio mit HGe 101 bei Niederried.jpg",
+  "query": "Interlaken Lake Brienz",
+  "author": "Kabelleger / David Gubler (http://www.bahnbilder.ch)",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:ZB_Interregio_mit_HGe_101_bei_Niederried.jpg"
+ },
+ "paris": {
+  "file": "photos/paris/Eiffel_Tower_and_Pont_Alexandre_III_at_night.jpg",
+  "title": "File:Eiffel Tower and Pont Alexandre III at night.jpg",
+  "query": "Eiffel Tower Paris",
+  "author": "Getfunky Paris",
+  "license": "CC BY 2.0",
+  "license_url": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Eiffel_Tower_and_Pont_Alexandre_III_at_night.jpg"
+ },
+ "rome": {
+  "file": "photos/rome/Colosseum_in_Rome_April_2007_1_copie_2B.jpg",
+  "title": "File:Colosseum in Rome-April 2007-1- copie 2B.jpg",
+  "query": "Colosseum Rome",
+  "author": "Diliff",
+  "license": "CC BY-SA 2.5",
+  "license_url": "https://creativecommons.org/licenses/by-sa/2.5",
+  "source": "https://commons.wikimedia.org/wiki/File:Colosseum_in_Rome-April_2007-1-_copie_2B.jpg"
+ },
+ "venice": {
+  "file": "photos/venice/Canal_Grande_Chiesa_della_Salute_e_Dogana_dal_ponte_dell_Acc.jpg",
+  "title": "File:Canal Grande Chiesa della Salute e Dogana dal ponte dell Accademia.jpg",
+  "query": "Venice Grand Canal",
+  "author": "This Photo was taken by Wolfgang Moroder.  \n\nFeel free to use my photos, but ple",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Canal_Grande_Chiesa_della_Salute_e_Dogana_dal_ponte_dell_Accademia.jpg"
+ },
+ "florence": {
+  "file": "photos/florence/Florence_Cathedral_seen_from_Piazzale_Michelangelo_night_dll.jpg",
+  "title": "File:Florence Cathedral seen from Piazzale Michelangelo night dllu.jpg",
+  "query": "Florence Duomo",
+  "author": "Dllu",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Florence_Cathedral_seen_from_Piazzale_Michelangelo_night_dllu.jpg"
+ },
+ "santorini": {
+  "file": "photos/santorini/1000_Three_domes_of_Oia_in_Santorini_Photo_by_Giles_Laurent.jpg",
+  "title": "File:1000 Three domes of Oia in Santorini Photo by Giles Laurent.jpg",
+  "query": "Santorini Oia",
+  "author": "Giles Laurent",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:1000_Three_domes_of_Oia_in_Santorini_Photo_by_Giles_Laurent.jpg"
+ },
+ "athens": {
+  "file": "photos/athens/Attica_06_13_Athens_50_View_from_Philopappos_Acropolis_Hill.jpg",
+  "title": "File:Attica 06-13 Athens 50 View from Philopappos - Acropolis Hill.jpg",
+  "query": "Acropolis Athens",
+  "author": "A.Savin",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Attica_06-13_Athens_50_View_from_Philopappos_-_Acropolis_Hill.jpg"
+ },
+ "dubai": {
+  "file": "photos/dubai/Dubai_skyline_2010_censored_Burj_Khalifa.jpg",
+  "title": "File:Dubai skyline 2010 (censored Burj Khalifa).jpg",
+  "query": "Burj Khalifa Dubai skyline",
+  "author": "Jan Michael Pfeiffer (original)",
+  "license": "CC BY-SA 2.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Dubai_skyline_2010_(censored_Burj_Khalifa).jpg"
+ },
+ "dubai-marina": {
+  "file": "photos/dubai-marina/Dubai_Marina_Skyline.jpg",
+  "title": "File:Dubai Marina Skyline.jpg",
+  "query": "Dubai Marina",
+  "author": "Norlando Pobre",
+  "license": "CC BY 2.0",
+  "license_url": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Dubai_Marina_Skyline.jpg"
+ },
+ "dubai-desert": {
+  "file": "photos/dubai-desert/A_car_on_Dubai_Dune_bashing.jpg",
+  "title": "File:A car on Dubai Dune bashing.jpg",
+  "query": "Dubai desert dunes",
+  "author": "iMahesh",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:A_car_on_Dubai_Dune_bashing.jpg"
+ },
+ "abu-dhabi": {
+  "file": "photos/abu-dhabi/Sheikh_Zayed_Mosque_Silhouette.jpg",
+  "title": "File:Sheikh Zayed Mosque Silhouette.jpg",
+  "query": "Sheikh Zayed Mosque",
+  "author": "PotatoWitch",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Sheikh_Zayed_Mosque_Silhouette.jpg"
+ },
+ "bali": {
+  "file": "photos/bali/Tanah_Lot_Bali_Indonesia_Pura_Tanah_Lot_01.jpg",
+  "title": "File:Tanah-Lot Bali Indonesia Pura-Tanah-Lot-01.jpg",
+  "query": "Tanah Lot temple Bali",
+  "author": "CEphoto, Uwe Aranas",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Tanah-Lot_Bali_Indonesia_Pura-Tanah-Lot-01.jpg"
+ },
+ "ubud": {
+  "file": "photos/ubud/Rice_terraces_on_Bali_Tegalalang_Rice_Terrace_Indonesia_05.jpg",
+  "title": "File:Rice terraces on Bali - Tegalalang Rice Terrace - Indonesia 05.jpg",
+  "query": "Tegalalang rice terrace",
+  "author": "Thomas Fuhrmann",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Rice_terraces_on_Bali_-_Tegalalang_Rice_Terrace_-_Indonesia_05.jpg"
+ },
+ "kintamani": {
+  "file": "photos/kintamani/Mount_Batur_Panorama_from_Kintamani_Bali_Indonesia_2012_12.jpg",
+  "title": "File:Mount Batur Panorama from Kintamani Bali Indonesia 2012 12.jpg",
+  "query": "Mount Batur Kintamani",
+  "author": "Rainhard Findling",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Mount_Batur_Panorama_from_Kintamani_Bali_Indonesia_2012_12.jpg"
+ },
+ "seminyak": {
+  "file": "photos/seminyak/Seminyak_Beach_at_sunset.jpg",
+  "title": "File:Seminyak Beach at sunset.jpg",
+  "query": "Seminyak beach Bali",
+  "author": "Christophe95",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Seminyak_Beach_at_sunset.jpg"
+ },
+ "phuket": {
+  "file": "photos/phuket/Banana_beach_Phuket_2017_05.jpg",
+  "title": "File:Banana beach Phuket 2017 - 05.jpg",
+  "query": "Phuket beach",
+  "author": "This photo was taken by Anton Zelenov.\nPlease credit this with : Photo : Anton Z",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Banana_beach_Phuket_2017_-_05.jpg"
+ },
+ "phi-phi": {
+  "file": "photos/phi-phi/Playa_Maya_Ko_Phi_Phi_Tailandia_2013_08_19_DD_13.jpg",
+  "title": "File:Playa Maya, Ko Phi Phi, Tailandia, 2013-08-19, DD 13.JPG",
+  "query": "Phi Phi Islands",
+  "author": "Diego Delso",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Playa_Maya,_Ko_Phi_Phi,_Tailandia,_2013-08-19,_DD_13.JPG"
+ },
+ "krabi": {
+  "file": "photos/krabi/Railay_Krabi_Thailand.jpg",
+  "title": "File:Railay, Krabi, Thailand.jpg",
+  "query": "Railay beach Krabi",
+  "author": "Vyacheslav Argenberg",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Railay,_Krabi,_Thailand.jpg"
+ },
+ "singapore": {
+  "file": "photos/singapore/Puente_Helix_museo_ArtScience_y_hotel_Marina_Bay_Sands_Marin.jpg",
+  "title": "File:Puente Helix, museo ArtScience y hotel Marina Bay Sands, Marina Bay, Singapur, 2023-08-17, DD 67-69 HDR.jpg",
+  "query": "Marina Bay Sands Singapore",
+  "author": "Diego Delso",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Puente_Helix,_museo_ArtScience_y_hotel_Marina_Bay_Sands,_Marina_Bay,_Singapur,_2023-08-17,_DD_67-69_HDR.jpg"
+ },
+ "sentosa": {
+  "file": "photos/sentosa/Supertree_Grove_Gardens_by_the_Bay_Singapore1.jpg",
+  "title": "File:Supertree Grove, Gardens by the Bay, Singapore1.jpg",
+  "query": "Gardens by the Bay",
+  "author": "Mustang Joe",
+  "license": "CC0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "source": "https://commons.wikimedia.org/wiki/File:Supertree_Grove,_Gardens_by_the_Bay,_Singapore1.jpg"
+ },
+ "kuala-lumpur": {
+  "file": "photos/kuala-lumpur/Kuala_Lumpur_Malaysia_Petronas_Twin_Towers_01.jpg",
+  "title": "File:Kuala Lumpur Malaysia Petronas-Twin-Towers-01.jpg",
+  "query": "Petronas Towers",
+  "author": "CEphoto, Uwe Aranas",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Kuala_Lumpur_Malaysia_Petronas-Twin-Towers-01.jpg"
+ },
+ "batu-caves": {
+  "file": "photos/batu-caves/Murugan_statue_Batu_Caves_Jun_19_2010.jpg",
+  "title": "File:Murugan statue, Batu Caves - Jun 19, 2010.jpg",
+  "query": "Batu Caves Murugan statue",
+  "author": "VasenkaPhotography from USA",
+  "license": "CC BY 2.0",
+  "license_url": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Murugan_statue,_Batu_Caves_-_Jun_19,_2010.jpg"
+ },
+ "hanoi": {
+  "file": "photos/hanoi/Hanoi_Turtle_Tower_Th_p_R_a_Ho_n_Ki_m_Lake.jpg",
+  "title": "File:Hanoi - Turtle Tower (Tháp Rùa), Hoàn Kiếm Lake.jpg",
+  "query": "Turtle Tower Hoan Kiem Lake",
+  "author": "P. Hughes",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Hanoi_-_Turtle_Tower_(Th%C3%A1p_R%C3%B9a),_Ho%C3%A0n_Ki%E1%BA%BFm_Lake.jpg"
+ },
+ "ha-long": {
+  "file": "photos/ha-long/View_of_sea_from_Titov_Island_Ha_Long_Bay_Vietnam_20240128_1.jpg",
+  "title": "File:View of sea from Titov Island, Ha Long Bay, Vietnam, 20240128 1337 3732.jpg",
+  "query": "Ha Long Bay",
+  "author": "Jakub Hałun",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:View_of_sea_from_Titov_Island,_Ha_Long_Bay,_Vietnam,_20240128_1337_3732.jpg"
+ },
+ "da-nang": {
+  "file": "photos/da-nang/H_i_An_Ancient_Town_2020_01_CN_05.jpg",
+  "title": "File:Hội An, Ancient Town, 2020-01 CN-05.jpg",
+  "query": "Hoi An ancient town",
+  "author": "Steffen Schmitz (more photos)",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:H%E1%BB%99i_An,_Ancient_Town,_2020-01_CN-05.jpg"
+ },
+ "ho-chi-minh": {
+  "file": "photos/ho-chi-minh/Saigon_Central_Post_Office_2022.jpg",
+  "title": "File:Saigon Central Post Office 2022.jpg",
+  "query": "Saigon Central Post Office",
+  "author": "Yesvn123",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Saigon_Central_Post_Office_2022.jpg"
+ },
+ "munnar": {
+  "file": "photos/munnar/Munnar_Lockhart_tea_plantation.jpg",
+  "title": "File:Munnar - Lockhart tea plantation.jpg",
+  "query": "Munnar tea plantation",
+  "author": "Ingo Mehling",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Munnar_-_Lockhart_tea_plantation.jpg"
+ },
+ "thekkady": {
+  "file": "photos/thekkady/Thekkady_Periyar_Lake.jpg",
+  "title": "File:Thekkady, Periyar Lake.JPG",
+  "query": "Periyar lake Thekkady",
+  "author": "Sibyperiyar",
+  "license": "CC BY-SA 3.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Thekkady,_Periyar_Lake.JPG"
+ },
+ "alleppey": {
+  "file": "photos/alleppey/Houseboat_on_Alleppey_backwaters_Kerala_India_2023_527037995.jpg",
+  "title": "File:Houseboat on Alleppey backwaters (Kerala, India 2023) (52703799562).jpg",
+  "query": "Alleppey backwaters houseboat",
+  "author": "Paul Arps from The Netherlands",
+  "license": "CC BY 2.0",
+  "license_url": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Houseboat_on_Alleppey_backwaters_(Kerala,_India_2023)_(52703799562).jpg"
+ },
+ "kochi": {
+  "file": "photos/kochi/Chinese_fishingnet_kochi.jpg",
+  "title": "File:Chinese fishingnet kochi.jpg",
+  "query": "Chinese fishing nets Fort Kochi",
+  "author": "Challiyil Eswaramangalath Vipin from Chalakudy, India",
+  "license": "CC BY-SA 2.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Chinese_fishingnet_kochi.jpg"
+ },
+ "jaipur": {
+  "file": "photos/jaipur/Amber_Fort_Jaipur_01.jpg",
+  "title": "File:Amber Fort Jaipur 01.jpg",
+  "query": "Amber Fort Jaipur",
+  "author": "This photograph was taken by Rijin S and released under the license stated below",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Amber_Fort_Jaipur_01.jpg"
+ },
+ "jaipur-city": {
+  "file": "photos/jaipur-city/Hawa_Mahal_east_facade_14_07_2022.jpg",
+  "title": "File:Hawa Mahal east facade (14-07-2022).jpg",
+  "query": "Hawa Mahal Jaipur",
+  "author": "Chainwit.",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Hawa_Mahal_east_facade_(14-07-2022).jpg"
+ },
+ "jodhpur": {
+  "file": "photos/jodhpur/Mehrangarh_Fort.jpg",
+  "title": "File:Mehrangarh Fort.jpg",
+  "query": "Mehrangarh Fort",
+  "author": "Knowledge Seeker",
+  "license": "Public domain",
+  "license_url": "",
+  "source": "https://commons.wikimedia.org/wiki/File:Mehrangarh_Fort.jpg"
+ },
+ "udaipur": {
+  "file": "photos/udaipur/20191207_City_Palace_Mohan_Temple_and_Lake_Pichola_Udaipur_1.jpg",
+  "title": "File:20191207 City Palace, Mohan Temple and Lake Pichola, Udaipur, 1523 7262.jpg",
+  "query": "City Palace Udaipur Lake Pichola",
+  "author": "Jakub Hałun",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:20191207_City_Palace,_Mohan_Temple_and_Lake_Pichola,_Udaipur,_1523_7262.jpg"
+ },
+ "havelock": {
+  "file": "photos/havelock/Havelock_Island_Radhanagar_Beach_tropical_bliss_Andaman_Isla.jpg",
+  "title": "File:Havelock Island, Radhanagar Beach, tropical bliss, Andaman Islands.jpg",
+  "query": "Radhanagar beach Havelock",
+  "author": "Vyacheslav Argenberg",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Havelock_Island,_Radhanagar_Beach,_tropical_bliss,_Andaman_Islands.jpg"
+ },
+ "port-blair": {
+  "file": "photos/port-blair/Front_View_of_Cellular_Jail_Port_Blair.jpg",
+  "title": "File:Front View of Cellular Jail, Port Blair.JPG",
+  "query": "Cellular Jail Port Blair",
+  "author": "Jomesh",
+  "license": "CC BY 3.0",
+  "license_url": "https://creativecommons.org/licenses/by/3.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Front_View_of_Cellular_Jail,_Port_Blair.JPG"
+ },
+ "neil": {
+  "file": "photos/neil/Shaheed_Island_Andaman_Islands_Tropical_beach.jpg",
+  "title": "File:Shaheed Island, Andaman Islands, Tropical beach.jpg",
+  "query": "Neil Island Andaman",
+  "author": "Vyacheslav Argenberg",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Shaheed_Island,_Andaman_Islands,_Tropical_beach.jpg"
+ }
+}

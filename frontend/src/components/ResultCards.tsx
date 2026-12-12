@@ -23,8 +23,36 @@ export type Stay = {
   rating: number; rooms: { room_type: string; price: number; max_guests: number }[]; fare: number; breakfast: boolean
   free_cancellation: string; amenities: string[]; in_packages: string | null; check_in: string; check_out: string
 }
+export type Photo = { url: string; author: string; license: string; source: string }
+
+/** Open-licence photos need attribution: a small credit linking to the source page. */
+export function PhotoCredit({ p }: { p: Photo }) {
+  return (
+    <a className="photo-credit" href={p.source} target="_blank" rel="noreferrer" title="Photo source on Wikimedia Commons">
+      📷 {p.author} · {p.license}
+    </a>
+  )
+}
+
+function Credits({ photos }: { photos: (Photo | null | undefined)[] }) {
+  const seen = new Map<string, Photo>()
+  photos.forEach((p) => p && seen.set(p.url, p))
+  if (!seen.size) return null
+  return (
+    <p className="rc-credits">
+      Photos (Wikimedia Commons):{' '}
+      {[...seen.values()].map((p, i) => (
+        <span key={p.url}>
+          {i > 0 && ', '}
+          <a href={p.source} target="_blank" rel="noreferrer">{p.author}</a> ({p.license})
+        </span>
+      ))}
+    </p>
+  )
+}
+
 type ComparePkg = {
-  id: string; name: string; destination: string; image: string; price: number; base_price: number; duration: string
+  id: string; name: string; destination: string; image: string; photo?: Photo | null; price: number; base_price: number; duration: string
   trip_type: string; best_season: string; flights: string; visa: string; hotels: string[]; inclusions: string[]
   departures: string[]
 }
@@ -34,7 +62,8 @@ type Visa = {
 }
 type Itinerary = {
   id: string; name: string; destination: string; nights: number; days_count: number; price: number; image: string
-  days: { day: number; title: string; details: string }[]; hotels: string[]; departures: string[]
+  photo?: Photo | null
+  days: { day: number; title: string; details: string; photo?: Photo | null }[]; hotels: string[]; departures: string[]
 }
 type Web = { id: string; title: string; url: string; site: string; snippet: string }
 
@@ -288,6 +317,7 @@ function Compare({ r, onBook }: { r: Extract<Result, { kind: 'compare' }>; onBoo
               <th />
               {ps.map((p) => (
                 <th key={p.id}>
+                  {p.photo && <img className="rc-cmp-img" src={p.photo.url} alt={p.destination} loading="lazy" />}
                   <span>{p.name}</span>
                 </th>
               ))}
@@ -311,6 +341,7 @@ function Compare({ r, onBook }: { r: Extract<Result, { kind: 'compare' }>; onBoo
           </tbody>
         </table>
       </div>
+      <Credits photos={ps.map((p) => p.photo)} />
     </Block>
   )
 }
@@ -322,14 +353,21 @@ function ItineraryCard({ r, onBook }: { r: Extract<Result, { kind: 'itinerary' }
   const days = all ? r.days : r.days.slice(0, 4)
   return (
     <Block title={`🗓️ ${r.title}`} meta={<span className="rc-count">{r.nights}N / {r.days_count}D · from {inr(r.price)} pp</span>}>
+      {r.photo && (
+        <div className="rc-it-hero">
+          <img src={r.photo.url} alt={r.destination} loading="lazy" />
+          <span>{r.name}</span>
+        </div>
+      )}
       <ol className="rc-timeline">
         {days.map((d) => (
           <li key={d.day}>
             <span className="rc-daynum">Day {d.day}</span>
-            <div>
+            <div className="rc-day-text">
               <strong>{d.title}</strong>
               {d.details && <p className="muted">{d.details}</p>}
             </div>
+            {d.photo && d.photo.url !== r.photo?.url && <img className="rc-day-img" src={d.photo.url} alt={d.title} loading="lazy" />}
           </li>
         ))}
       </ol>
@@ -351,6 +389,7 @@ function ItineraryCard({ r, onBook }: { r: Extract<Result, { kind: 'itinerary' }
           <BookButton onClick={() => onBook({ destination: r.destination, summary: `Package ${r.name}, ${inr(r.price)} per person` })} />
         </div>
       </div>
+      <Credits photos={[r.photo, ...days.map((d) => (d.photo?.url !== r.photo?.url ? d.photo : null))]} />
     </Block>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import ResultCards, { type BookingRequest, type Result } from '../components/ResultCards'
+import ResultCards, { PhotoCredit, type BookingRequest, type Photo, type Result } from '../components/ResultCards'
 import LeadForm, { type Prefill } from '../components/LeadForm'
 
 type Package = {
@@ -17,6 +17,7 @@ type Package = {
   best_season: string
   inclusions: string[]
   image: string
+  photo?: Photo | null
   held_until?: string | null // price is held for this chat until then
 }
 type Source = { source: string; title: string; category: string; url?: string }
@@ -72,7 +73,10 @@ const inr = (n: number) => '₹' + n.toLocaleString('en-IN')
 function PackageCard({ p }: { p: Package }) {
   return (
     <article className="pkg">
-      <img src={p.image} alt={p.destination} loading="lazy" />
+      <div className="pkg-img">
+        <img src={p.photo?.url ?? p.image} alt={p.destination} loading="lazy" />
+        {p.photo && <PhotoCredit p={p.photo} />}
+      </div>
       <div className="pkg-body">
         <div className="pkg-type">{p.trip_type}</div>
         <h3>{p.name}</h3>

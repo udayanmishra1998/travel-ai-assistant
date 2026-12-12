@@ -5,6 +5,7 @@ import csv
 from functools import lru_cache
 
 from ..config import get_settings
+from .photos import package_photo
 
 
 def _split(v: str) -> list[str]:
@@ -38,6 +39,7 @@ def load_packages() -> list[dict]:
                 "departures": _split(r["departure_dates"]),
                 "best_season": r["best_season"],
                 "image": f"/api/media/{slug}_hero.jpg",
+                "photo": package_photo(pid),  # real destination photo + credit; image stays as fallback
             })
     return out
 
