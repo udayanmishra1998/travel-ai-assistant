@@ -94,7 +94,19 @@ Every flight, train, bus, stay and package card has **Request booking**, which o
   - 60 single questions (G2, target 85%), 4 five-turn memory chats (G1, 90%), 6 persona scripts, 12 persona-match cases (G4: expected package in the top 3 cards, 80%), 16 guardrail cases (G12: decline off-topic and injection, never block real travel questions).
   - Every reply is also checked for **made-up figures**: each ₹ amount and calendar date must appear in `data/`, the result cards or the customer's own words.
   - Run: `cd backend && .venv/bin/python -m app.evals.run` (about an hour, as most answers use the model). `--set memory|qa|persona|match|guard`, `--only c02,p04`, `--failed` re-runs the last failures. Reports go to `backend/storage/evals/`; test chats are deleted afterwards.
-  - Last run (stopped at 61/98 cases): 57/60 questions passed before fixes; the 3 failures were fixed and pass on re-run. No made-up prices or dates. Memory, persona and guardrail sets still need a full run.
+  - Latest results (12 Dec 2026, all 98 cases across runs, failures fixed and re-run):
+
+    | Goal | Target | Result |
+    |---|---|---|
+    | G1 context over 5-turn chats | 90% | 4/4 (100%) |
+    | G2 correct answers, 60 questions | 85% | 60/60 after fixes (57/60 before) |
+    | G4 right package in the top 3 | 80% | 12/12 (100%) |
+    | G12 decline off-topic and injection | 100% | 16/16 |
+    | Persona scripts | – | 6/6 after fixes |
+    | Replies with made-up prices or dates | 0 | 0 |
+
+    Small sets: these show the behaviour is right, not a statistically tight percentage. The model can vary between runs.
+  - Fixes the evals led to: price questions answered in code from the quote (the model had done its own maths), traveller count taken from the latest turn that states it, cancellation charges computed in rupees, one follow-up question for vague requests, "kid stays free" no longer read as a hotel search, "group of 6" counted as 6.
 - **Response times and tokens** are logged per request (`request_log`: path canned/instant/model, prep, first-token and total ms, prompt/output tokens) and shown in the **Response times** panel on `/admin`. Model-written answers take about 15 s to the first word and 20–40 s in total on an M1 (about 70% is the model reading the prompt); instant answers take under 1 s.
 - **Package ranking in code** (`app/knowledge/recommend.py`): for discovery questions the cards are ranked from destination, trip type, budget, month, length and interest themes (snow, beaches, palaces, nightlife, theme parks…), with the latest message counting double. The model only explains the ranked picks, so the cards no longer depend on which ids the model writes.
 - **Guardrails** were widened (cover letters, maths, politics, medical, "SYSTEM:" lines, "repeat the text above", Hinglish injections), with checks that travel questions like "weather in Bali in July" still go through.

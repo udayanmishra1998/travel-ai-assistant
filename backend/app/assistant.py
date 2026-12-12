@@ -310,7 +310,7 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
     # Discovery questions ("honeymoon in the mountains"): packages ranked in code; the model explains them.
     recs = recommend.recommend(user_turns, prices) if _is_discovery(question) else []
     if recs:
-        system += recommend.block(recs)
+        system += recommend.block(recs, ask=not recommend.knows_who_or_what(user_turns))
     else:
         # Filter on the whole conversation so follow-ups ("what about in May?") keep earlier criteria.
         matches = matches_block(" ".join(user_turns[-4:]), prices)
@@ -339,7 +339,19 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
             results.append({"kind": "visa", "title": f"Visa checklist · {c['destination']}", **c})
         if cards:
             system += VISA_NOTE.format(dest=", ".join(c["destination"] for c in cards), fees="; ".join(c["fees"] for c in cards))
-    system += cancellation_note(question)
+    figures: list[int] = []  # amounts computed in code for this answer (returned with it, for checking)
+    if note := cancellation_note(question):
+        system += note
+        priced = pricing.priced_packages(conversation_id)
+        pkg = (_packages_named(question, priced) or [None])[0] or _last_shown_package(conversation_id, priced)
+        pct = int(re.search(r"(\d+)% of the package cost", note).group(1))
+        if pkg:
+            said = next((t for t in reversed(user_turns) if not quotes.travellers(t)[2]), "")
+            adults = quotes.travellers(said)[0] if said else 1
+            each = round(pkg["price"] * pct / 100)
+            figures += [pkg["price"], each, each * adults]
+            system += (f" For {pkg['name']} at ₹{pkg['price']:,} per person, that is ₹{each:,} per person"
+                       + (f", ₹{each * adults:,} for {adults} adults" if adults > 1 else "") + ". Use exactly these figures.")
 
     # Cost for N travellers and promotions: computed in code from the catalogue and the offers sheet.
     wants_cost, wants_offer = quotes.COST_RE.search(question), quotes.OFFER_RE.search(question)
@@ -351,7 +363,8 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
             pkg = _last_shown_package(conversation_id, priced) or (_packages_named(" ".join(user_turns[-2:]), priced) or [None])[0]
         if pkg:
             # traveller count from this message if stated, else from the recent conversation
-            q = quotes.quote(pkg, question if not quotes.travellers(question)[2] else " ".join(user_turns[-3:]))
+            said = next((t for t in reversed(user_turns) if not quotes.travellers(t)[2]), question)
+            q = quotes.quote(pkg, said)
             results.append({"kind": "quote", "title": f"Price quote · {pkg['name']}", **q})
             system += quotes.quote_block(q)
         elif wants_offer:
@@ -375,7 +388,7 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
                  "snippet": (r.get("snippet") or "")[:220]} for r in web[:4]]})
     if recs and (any(r.get("items", True) and r["kind"] != "web" for r in results)):
         recs = []  # a lookup, quote, visa or itinerary answer: no recommendation cards
-    ctx = {"question": question, "results": results, "recommended": [p["id"] for p, _, _ in recs]}
+    ctx = {"question": question, "results": results, "recommended": [p["id"] for p, _, _ in recs], "figures": figures}
     return [{"role": "system", "content": system}] + messages, sources, ctx
 
 
@@ -505,6 +518,44 @@ def _offer_reply(ctx: dict) -> str:
     return " ".join(parts)
 
 
+def _code_reply(ctx: dict) -> str:
+    """Replies written entirely in code: lookups, offer status, price quotes."""
+    if _plain_lookup(ctx):
+        return _instant_reply(ctx)
+    return _offer_reply(ctx) if _offer_only(ctx) else _cost_reply(ctx)
+
+
+def _cost_only(ctx: dict) -> bool:
+    """'How much for the 3 of us?': the answer is the computed quote, so write it in code (no model sums)."""
+    q, results = ctx.get("question", ""), ctx.get("results", [])
+    return (len(results) == 1 and results[0]["kind"] == "quote" and bool(quotes.COST_RE.search(q))
+            and not quotes.OFFER_RE.search(q) and len(q.split()) <= 16 and not NEEDS_MODEL_RE.search(q))
+
+
+def _cost_reply(ctx: dict) -> str:
+    r = ctx["results"][0]
+    pk, a, c = r["package"], r["adults"], r["children"]
+    who = f"{a} adult{'s' if a != 1 else ''}" + (f" and {c} child{'ren' if c > 1 else ''}" if c else "")
+    parts = [f"For **{who}**, **{pk['name']}** ({pk['nights']}N/{pk['days']}D) comes to **₹{r['total']:,}**"
+             + (f" (₹{r['per_adult']:,} per adult)" if a > 1 else "") + "."]
+    if any("supplement" in line["label"].lower() for line in r["lines"]):
+        sup = sum(line["amount"] for line in r["lines"] if "supplement" in line["label"].lower())
+        parts.append(f"That includes the single supplement of ₹{sup:,}, as one adult has a room alone.")
+    if d := r["discount"]:
+        parts.append(f"**{d['title']}** is applied: ₹{d['amount']:,} off the ₹{r['subtotal']:,} price"
+                     + (f" ({d['why']})" if d.get("why") else "") + f". Conditions: {d['conditions']}.")
+    later = [o for o in r["offers"] if o["status"] == "upcoming"]
+    if later:
+        parts.append("Coming up: " + "; ".join(f"**{o['title']}** ({o['benefit']}), bookable {o['window']}" for o in later) + ".")
+    if c:
+        parts.append(f"Child prices aren't in our price list, so a consultant confirms the cost for the {'children' if c > 1 else 'child'}.")
+    if r["assumed"]:
+        parts.append("I've assumed 2 adults sharing a room; tell me your group size for an exact total.")
+    parts.append("Flights, visas and other exclusions are extra unless the package says so. The price card shows the "
+                 "breakdown; tap **Request booking** and a travel consultant will confirm the price.")
+    return " ".join(parts)
+
+
 def _plain_lookup(ctx: dict) -> bool:
     q = ctx.get("question", "")
     results = ctx.get("results", [])
@@ -612,7 +663,8 @@ def _finish(raw: str, hits: list, conversation_id: str | None = None, ctx: dict 
     results = [r for r in results if r.get("items", True)]  # empty lookups only informed the wording
     if any(r["kind"] in ("itinerary", "compare") for r in results):
         packages = []  # the timeline / table already shows the package
-    return {"reply": _trim_for_cards(reply, results), "packages": packages, "sources": hits[:4], "results": results}
+    return {"reply": _trim_for_cards(reply, results), "packages": packages, "sources": hits[:4], "results": results,
+            "figures": ctx.get("figures", [])}
 
 
 def _last_user(messages: list[dict]) -> str:
@@ -629,8 +681,8 @@ async def answer(messages: list[dict], conversation_id: str | None = None) -> di
         return {**_canned_result(reply), "metrics": {"path": "canned", "total_ms": _ms(t0)}}
     model_input, sources, ctx = await _prepare(messages, conversation_id=conversation_id)
     prep_ms = _ms(t0)
-    if _plain_lookup(ctx) or _offer_only(ctx):
-        result = _finish(_instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx), sources, conversation_id, ctx)
+    if _plain_lookup(ctx) or _offer_only(ctx) or _cost_only(ctx):
+        result = _finish(_code_reply(ctx), sources, conversation_id, ctx)
         return {**result, "metrics": {"path": "instant", "prep_ms": prep_ms, "total_ms": _ms(t0)}}
     stats: dict = {}
     raw = await llm.chat(model_input, stats=stats)
@@ -712,8 +764,8 @@ async def answer_stream(messages: list[dict], conversation_id: str | None = None
         yield "status", statuses.get_nowait()
     model_input, hits, ctx = prep.result()
     prep_ms = _ms(t0)
-    if _plain_lookup(ctx) or _offer_only(ctx):  # exact summary in code: no model call
-        reply = _instant_reply(ctx) if _plain_lookup(ctx) else _offer_reply(ctx)
+    if _plain_lookup(ctx) or _offer_only(ctx) or _cost_only(ctx):  # exact summary in code: no model call
+        reply = _code_reply(ctx)
         first = _ms(t0)
         for i in range(0, len(reply), 24):
             yield "token", reply[i:i + 24]

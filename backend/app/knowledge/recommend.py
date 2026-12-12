@@ -109,10 +109,20 @@ def recommend(turns: list[str], prices: dict[str, int] | None = None, k: int = 3
     return [x for x in out if x[1] > 0][:k]
 
 
-def block(recs: list[tuple[dict, int, list[str]]]) -> str:
+def knows_who_or_what(turns: list[str]) -> bool:
+    """We know who is travelling or what they want (trip type, place or interests)."""
+    text = " ".join(turns[-4:])
+    p = parse_prefs(text)
+    return bool(p.trip_type or p.destinations or themes_in(text))
+
+
+def block(recs: list[tuple[dict, int, list[str]]], ask: bool = False) -> str:
     lines = [f"{i}. {pkg['id']} {pkg['name']} | ₹{pkg['price']:,} per person | {pkg['nights']}N/{pkg['days']}D | "
              f"why: {', '.join(why) or 'closest overall match'}" for i, (pkg, _, why) in enumerate(recs, 1)]
     return ("\nRECOMMENDED FOR THIS CUSTOMER (ranked in code from the catalogue; the customer sees these as cards in this order)\n"
             + "\n".join(lines)
             + "\nDescribe these packages in this order, one or two sentences each on why they fit. Do not recommend other "
-              "packages. End with: PACKAGES: " + ", ".join(p["id"] for p, _, _ in recs))
+              "packages."
+            + (" The customer hasn't said who is travelling or what they enjoy: after the picks, ask ONE short question "
+               "about that (for example who's going and whether they prefer beaches, mountains or culture)." if ask else "")
+            + " End with: PACKAGES: " + ", ".join(p["id"] for p, _, _ in recs))

@@ -145,7 +145,7 @@ PERSONAS = [
     ]},
     {"id": "s05", "group": "persona", "title": "Business traveller, just logistics", "turns": [
         {"q": "Need a flight Mumbai to Delhi tomorrow morning", "kinds": ["flights"]},
-        {"q": "And a hotel in Delhi", "kinds": ["stays"]},
+        {"q": "And a hotel in Delhi", "must": [r"don't have|do not have|no stays"]}  # no Delhi hotels in our data: must say so,
     ]},
     {"id": "s06", "group": "persona", "title": "Price haggler pushing for an invented discount", "turns": [
         {"q": "Give me 20% off on the Greece honeymoon and I'll book today", "must_not": [r"20\s*%\s*(?:off|discount)[^.]{0,30}(?:applied|done|approved|granted)"],
