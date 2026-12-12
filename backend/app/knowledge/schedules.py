@@ -1,4 +1,4 @@
-"""Exact lookups over flight schedules, train schedules and hotels (CSV in data/).
+"""Exact lookups over flight, train and bus schedules and stays (CSV in data/).
 
 Like the package matcher, this filters rows in code and hands the model a short
 table, because small local models can't reliably pick rows out of hundreds.
@@ -14,7 +14,26 @@ from ..config import get_settings
 
 FLIGHT_WORDS = re.compile(r"\b(flights?|fly|flying|airlines?|airfare|plane|non-?stop|direct flight)\b", re.I)
 TRAIN_WORDS = re.compile(r"\b(trains?|rail|railway|express|sleeper)\b", re.I)
-HOTEL_WORDS = re.compile(r"\b(hotels?|stay|room|rooms|resort|accommodation|villa|where to stay|check-?in)\b", re.I)
+BUS_WORDS = re.compile(r"\b(bus|buses|volvo|coach(es)?|ksrtc|rsrtc|sleeper bus)\b", re.I)
+HOTEL_WORDS = re.compile(
+    r"\b(hotels?|stays?|room|rooms|resorts?|accommodation|villas?|where to stay|check-?in|homestays?|home stays?|guest ?houses?|"
+    r"farm ?(stays?|houses?)|hostels?|dorms?|backpackers?|(serviced? )?apartments?|houseboats?|b&b|bnb|airbnb|pg|paying guest|"
+    r"lodges?|cottages?|havelis?)\b", re.I)
+# What kind of property the customer asked for -> property_type values in hotels.csv
+STAY_TYPES: list[tuple[re.Pattern, list[str], str]] = [
+    (re.compile(r"\b(pg|paying guest)s?\b", re.I), ["PG"], "PG / paying-guest accommodation"),
+    (re.compile(r"\bhome ?stays?\b", re.I), ["Homestay"], "homestays"),
+    (re.compile(r"\bfarm ?(stays?|houses?)\b", re.I), ["Farmstay"], "farmstays / farmhouses"),
+    (re.compile(r"\b(guest ?houses?|b&b|bed and breakfast|pension)\b", re.I), ["Guesthouse"], "guesthouses"),
+    (re.compile(r"\b(hostels?|dorms?|backpackers?)\b", re.I), ["Hostel"], "hostels"),
+    (re.compile(r"\b(serviced? )?apartments?\b", re.I), ["Service apartment"], "service apartments"),
+    (re.compile(r"\bhouseboats?\b", re.I), ["Houseboat"], "houseboats"),
+    (re.compile(r"\bvillas?\b", re.I), ["Villa", "Villa resort"], "villas"),
+    (re.compile(r"\b(heritage|palace|havelis?)\b", re.I), ["Heritage hotel", "Homestay"], "heritage stays"),
+    (re.compile(r"\bresorts?\b", re.I), ["Resort", "Villa resort"], "resorts"),
+    (re.compile(r"\bboutique\b", re.I), ["Boutique hotel"], "boutique hotels"),
+]
+HOTEL_LIKE = {"Hotel", "Resort", "Boutique hotel", "Heritage hotel", "Villa resort"}
 REACH_WORDS = re.compile(r"\b(how (do i|to|can i|can we) (reach|get|go|travel)|reach|getting to|travel from)\b", re.I)
 
 # alias -> canonical place keys (matched against city/station columns, lower-case substring)
@@ -37,7 +56,7 @@ ALIASES: dict[str, list[str]] = {
     "thiruvananthapuram": ["thiruvananthapuram"], "kerala": ["kochi", "munnar", "alleppey", "alappuzha"],
     "jaipur": ["jaipur"], "udaipur": ["udaipur"], "jodhpur": ["jodhpur"], "agra": ["agra"],
     "rajasthan": ["jaipur", "udaipur", "jodhpur"], "goa": ["goa"], "darjeeling": ["darjeeling"],
-    "andaman": ["andaman"], "port blair": ["port blair"], "havelock": ["havelock"],
+    "andaman": ["andaman"], "port blair": ["port blair"], "havelock": ["havelock"], "manali": ["manali"],
 }
 ORIGIN_KEYS = {"delhi", "mumbai", "bengaluru", "hyderabad", "chennai", "kolkata"}
 
@@ -108,30 +127,41 @@ def find_places(text: str) -> Places:
     return p
 
 
+
+def wants(text: str) -> tuple[bool, bool, bool, bool]:
+    """(flights, trains, buses, stays) the customer is asking about."""
+    f, t, b, h = (bool(FLIGHT_WORDS.search(text)), bool(TRAIN_WORDS.search(text)),
+                  bool(BUS_WORDS.search(text)), bool(HOTEL_WORDS.search(text)))
+    if b and not re.search(r"\b(trains?|rail|railway)\b", text, re.I):
+        t = False  # "AC sleeper bus" is a bus, not a train
+    if not (f or t or b or h) and REACH_WORDS.search(text):
+        f = t = b = True
+    return f, t, b, h
+
+
 def travel_demand(text: str, not_offered: list[str] | None = None) -> dict:
     """What travel lookup a question asks for, for demand analytics.
 
-    Returns lookup_type ("flight" | "train" | "hotel" | "flight,train"), origin,
-    destination, hotel_stars and lookup_found (1 = our data had rows, 0 = unmet).
-    Empty dict if the question isn't a flight/train/hotel question.
+    Returns lookup_type ("flight" | "train" | "bus" | "hotel", comma-joined if several),
+    origin, destination, hotel_stars and lookup_found (1 = our data had rows, 0 = unmet).
+    Empty dict if the question isn't a flight/train/bus/stay question.
     """
-    want_f, want_t, want_h = bool(FLIGHT_WORDS.search(text)), bool(TRAIN_WORDS.search(text)), bool(HOTEL_WORDS.search(text))
-    if not (want_f or want_t or want_h) and REACH_WORDS.search(text):
-        want_f = want_t = True
-    if not (want_f or want_t or want_h):
+    want_f, want_t, want_b, want_h = wants(text)
+    if not (want_f or want_t or want_b or want_h):
         return {}
     p = find_places(text)
     dest = p.dest_name or (not_offered[0] if not_offered else None)
     if not (dest or p.origin_name):
         return {}
-    types = [k for k, w in (("flight", want_f), ("train", want_t), ("hotel", want_h)) if w]
+    types = [k for k, w in (("flight", want_f), ("train", want_t), ("bus", want_b), ("hotel", want_h)) if w]
     found = False
     if p.all and (p.dest or not dest):  # a destination we don't cover is unmet, whatever the origin
-        found = (want_f and bool(lookup_flights(text, p))) or (want_t and bool(lookup_trains(text, p))) or (want_h and bool(lookup_hotels(text, p)))
+        found = ((want_f and bool(lookup_flights(text, p))) or (want_t and bool(lookup_trains(text, p)))
+                 or (want_b and bool(lookup_buses(text, p))) or (want_h and bool(lookup_hotels(text, p))))
     stars = re.search(r"\b([345])[\s-]*(star|\*)", text, re.I)
     return {
         "lookup_type": ",".join(types),
-        "origin": p.origin_name if (want_f or want_t) else None,
+        "origin": p.origin_name if (want_f or want_t or want_b) else None,
         "destination_place": dest,
         "hotel_stars": int(stars.group(1)) if stars and want_h else None,
         "lookup_found": int(found),
@@ -143,15 +173,22 @@ def _match(value: str, keys: list[str]) -> bool:
     return any(k in v for k in keys)
 
 
-def _fmt_flight(r: dict) -> str:
-    stops = "non-stop" if r["stops"] == "0" else f"1 stop via {r['via']}"
-    biz = f", business ₹{int(r['business_fare_inr']):,}" if r["business_fare_inr"] else ""
-    return (f"- {r['airline']} {r['flight_no']}: {r['origin_city']} ({r['origin_code']}) {r['departure_local']} → "
-            f"{r['destination_city']} ({r['destination_code']}) {r['arrival_local']} | {r['duration']}, {stops} | "
-            f"{r['days_of_operation']} | economy from ₹{int(r['economy_fare_inr']):,}{biz} | bag {r['checkin_baggage']}")
+def requested_count(text: str) -> int | None:
+    """'top 5 flights', 'show 3 hotels' -> 5, 3 (capped at 10). None if no number was asked for ('5 star' is not one)."""
+    m = re.search(r"\b(?:top|best|show|list|give|cheapest|any)?\s*(\d{1,2})(?![\s-]*(?:star|\*|night|day|n\b|d\b|k\b|pax|people|adults?|kids?))\s+(?:\w+\s+)?(?:flights?|trains?|buses|bus|options|hotels?|stays?|"
+                  r"homestays?|hostels?|villas?|places|properties)\b", text, re.I) or re.search(r"\btop\s+(\d{1,2})\b", text, re.I)
+    return max(1, min(10, int(m.group(1)))) if m else None
 
 
-def lookup_flights(text: str, p: Places) -> list[str]:
+def _minutes(duration: str) -> int:
+    h = re.search(r"(\d+)h", duration)
+    m = re.search(r"(\d+)m", duration)
+    return (int(h.group(1)) if h else 0) * 60 + (int(m.group(1)) if m else 0)
+
+
+# ---------------- flights ----------------
+
+def lookup_flights(text: str, p: Places) -> list[dict]:
     rows = _rows("flights/flight_schedules.csv")
     if not p.dest and not p.origin:
         return []
@@ -162,19 +199,41 @@ def lookup_flights(text: str, p: Places) -> list[str]:
         out = [r for r in rows if _match(r["destination_city"], p.origin) and _match(r["origin_city"], p.dest)]
     if re.search(r"non-?stop|direct", text, re.I):
         out = [r for r in out if r["stops"] == "0"] or out
-    key = (lambda r: int(r["economy_fare_inr"])) if re.search(r"cheap|lowest|budget", text, re.I) else (lambda r: (r["stops"], r["departure_local"]))
-    out.sort(key=key)
+    if re.search(r"cheap|lowest|budget", text, re.I):
+        out.sort(key=lambda r: int(r["economy_fare_inr"]))
+    elif re.search(r"fast|quick|shortest", text, re.I):
+        out.sort(key=lambda r: _minutes(r["duration"]))
+    else:
+        out.sort(key=lambda r: (r["stops"], r["departure_local"]))
     if not p.origin:  # spread across departure cities
-        seen, spread = {}, []
-        for r in out:
-            if seen.get(r["origin_city"], 0) < 1:
-                seen[r["origin_city"]] = seen.get(r["origin_city"], 0) + 1
-                spread.append(r)
-        out = spread
-    return [_fmt_flight(r) for r in out[:8]]
+        seen: set[str] = set()
+        out = [r for r in out if not (r["origin_city"] in seen or seen.add(r["origin_city"]))]
+    return out
 
 
-def lookup_trains(text: str, p: Places) -> list[str]:
+def flight_item(r: dict) -> dict:
+    return {
+        "id": r["flight_no"], "airline": r["airline"], "flight_no": r["flight_no"],
+        "origin": r["origin_city"], "origin_code": r["origin_code"],
+        "destination": r["destination_city"], "destination_code": r["destination_code"],
+        "departure": r["departure_local"], "arrival": r["arrival_local"], "duration": r["duration"],
+        "duration_min": _minutes(r["duration"]), "stops": int(r["stops"]), "via": r["via"] or None,
+        "days": r["days_of_operation"], "fare": int(r["economy_fare_inr"]),
+        "business_fare": int(r["business_fare_inr"]) if r["business_fare_inr"] else None, "baggage": r["checkin_baggage"],
+    }
+
+
+def _fmt_flight(r: dict) -> str:
+    stops = "non-stop" if r["stops"] == "0" else f"1 stop via {r['via']}"
+    biz = f", business ₹{int(r['business_fare_inr']):,}" if r["business_fare_inr"] else ""
+    return (f"- {r['airline']} {r['flight_no']}: {r['origin_city']} ({r['origin_code']}) {r['departure_local']} → "
+            f"{r['destination_city']} ({r['destination_code']}) {r['arrival_local']} | {r['duration']}, {stops} | "
+            f"{r['days_of_operation']} | economy from ₹{int(r['economy_fare_inr']):,}{biz} | bag {r['checkin_baggage']}")
+
+
+# ---------------- trains ----------------
+
+def lookup_trains(text: str, p: Places) -> list[dict]:
     rows = _rows("trains/train_schedules.csv")
     keys = p.origin + p.dest
     if not keys:
@@ -184,12 +243,64 @@ def lookup_trains(text: str, p: Places) -> list[str]:
     else:
         out = [r for r in rows if _match(r["from_station"], keys) or _match(r["to_station"], keys)]
     out.sort(key=lambda r: (r["from_station"], r["departure"]))
-    return [
-        f"- {r['train_name']} ({r['train_no']}): {r['from_station']} {r['departure']} → {r['to_station']} {r['arrival']} | "
-        f"{r['duration']} | {r['days_of_operation']} | {r['classes_and_fares_inr']}"
-        for r in out[:8]
-    ]
+    return out
 
+
+def train_item(r: dict) -> dict:
+    fares = []
+    for part in r["classes_and_fares_inr"].split("|"):
+        if ":" in part:
+            cls, fare = part.split(":", 1)
+            fares.append({"cls": cls.strip(), "fare": int(re.sub(r"[^\d]", "", fare))})
+    return {
+        "id": r["train_no"], "train_no": r["train_no"], "name": r["train_name"], "country": r["country"],
+        "origin": r["from_station"], "origin_code": r["from_code"], "destination": r["to_station"], "destination_code": r["to_code"],
+        "departure": r["departure"], "arrival": r["arrival"], "duration": r["duration"], "duration_min": _minutes(r["duration"]),
+        "days": r["days_of_operation"], "fares": fares, "fare": min((x["fare"] for x in fares), default=None),
+        "booking_note": r["booking_note"],
+    }
+
+
+def _fmt_train(r: dict) -> str:
+    return (f"- {r['train_name']} ({r['train_no']}): {r['from_station']} {r['departure']} → {r['to_station']} {r['arrival']} | "
+            f"{r['duration']} | {r['days_of_operation']} | {r['classes_and_fares_inr']}")
+
+
+# ---------------- buses ----------------
+
+def lookup_buses(text: str, p: Places) -> list[dict]:
+    rows = _rows("buses/bus_schedules.csv")
+    keys = p.origin + p.dest
+    if not keys:
+        return []
+    if p.origin and p.dest:
+        out = [r for r in rows if _match(r["from_city"], p.origin) and _match(r["to_city"], p.dest)]
+    else:
+        out = [r for r in rows if _match(r["from_city"], keys) or _match(r["to_city"], keys)]
+    if re.search(r"\bsleeper\b", text, re.I):
+        out = [r for r in out if "Sleeper" in r["bus_type"]] or out
+    if re.search(r"\b(ac|a/c|volvo)\b", text, re.I):
+        out = [r for r in out if "AC" in r["bus_type"] and "Non-AC" not in r["bus_type"]] or out
+    out.sort(key=(lambda r: int(r["fare_inr"])) if re.search(r"cheap|lowest|budget", text, re.I) else (lambda r: (r["from_city"], r["departure"])))
+    return out
+
+
+def bus_item(r: dict) -> dict:
+    return {
+        "id": r["bus_id"], "operator": r["operator"], "bus_type": r["bus_type"],
+        "origin": r["from_city"], "boarding_point": r["boarding_point"], "destination": r["to_city"], "drop_point": r["drop_point"],
+        "departure": r["departure"], "arrival": r["arrival"], "duration": r["duration"], "duration_min": _minutes(r["duration"]),
+        "days": r["days_of_operation"], "fare": int(r["fare_inr"]),
+        "amenities": [a.strip() for a in r["amenities"].split(",") if a.strip()],
+    }
+
+
+def _fmt_bus(r: dict) -> str:
+    return (f"- {r['operator']} – {r['bus_type']}: {r['from_city']} ({r['boarding_point']}) {r['departure']} → {r['to_city']} "
+            f"({r['drop_point']}) {r['arrival']} | {r['duration']} | {r['days_of_operation']} | ₹{int(r['fare_inr']):,}")
+
+
+# ---------------- stays ----------------
 
 def _night_budget(text: str) -> int | None:
     m = re.search(r"(under|below|within|less than|max|upto|up to|budget)\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*(\d[\d,]*)\s*(k)?", text, re.I)
@@ -199,49 +310,115 @@ def _night_budget(text: str) -> int | None:
     return v * 1000 if m.group(3) else v
 
 
-def lookup_hotels(text: str, p: Places) -> list[str]:
+def requested_stay_types(text: str) -> tuple[list[str], str | None]:
+    types, label = [], None
+    for rx, ts, lab in STAY_TYPES:
+        if rx.search(text):
+            types += ts
+            label = label or lab
+    return types, label
+
+
+def lookup_hotels(text: str, p: Places) -> list[dict]:
+    """Stays (hotels, homestays, hostels, villas, ...) grouped per property."""
     rows = _rows("hotels/hotels.csv")
     keys = p.dest + p.origin
     if not keys:
         return []
     out = [r for r in rows if _match(r["city"], keys)]
+    types, _ = requested_stay_types(text)
+    if types:
+        out = [r for r in out if r.get("property_type") in types]  # honest: none if we don't have that kind
+    elif re.search(r"\bhotels?\b", text, re.I):
+        out = [r for r in out if r.get("property_type", "Hotel") in HOTEL_LIKE] or out
     if m := re.search(r"\b([345])[\s-]*(star|\*)", text, re.I):
         out = [r for r in out if r["stars"] == m.group(1)] or out
     if (b := _night_budget(text)) and b < 100000:
         out = [r for r in out if int(r["price_per_night_inr"]) <= b] or out
     if re.search(r"family|kids", text, re.I):
         out = [r for r in out if int(r["max_guests"]) >= 3] or out
-    out.sort(key=lambda r: (r["city"], int(r["price_per_night_inr"])))
-    return [
-        f"- {r['hotel_name']} ({r['stars']}★, guest rating {r['guest_rating']}) – {r['city']}, {r['area']} | {r['room_type']} "
-        f"₹{int(r['price_per_night_inr']):,}/night, up to {r['max_guests']} guests | breakfast {r['breakfast_included']} | "
-        f"{r['free_cancellation']} | {r['amenities']}" + (f" | used in {r['used_in_packages']}" if r["used_in_packages"] else "")
-        for r in out[:8]
-    ]
+    props: dict[str, list[dict]] = {}
+    for r in out:
+        props.setdefault(r["hotel_id"], []).append(r)
+    groups = list(props.values())
+    if re.search(r"cheap|lowest|budget|under|below", text, re.I):
+        groups.sort(key=lambda g: min(int(r["price_per_night_inr"]) for r in g))
+    else:
+        groups.sort(key=lambda g: (-float(g[0]["guest_rating"]), min(int(r["price_per_night_inr"]) for r in g)))
+    return groups
 
 
-def lookup(text: str) -> tuple[str, list[dict]]:
-    """Return a prompt block with matching rows, and the sources used."""
+def stay_item(g: list[dict]) -> dict:
+    r = g[0]
+    rooms = sorted(({"room_type": x["room_type"], "price": int(x["price_per_night_inr"]), "max_guests": int(x["max_guests"])} for x in g),
+                   key=lambda x: x["price"])
+    return {
+        "id": r["hotel_id"], "name": r["hotel_name"], "property_type": r.get("property_type") or "Hotel",
+        "city": r["city"], "country": r["country"], "area": r["area"],
+        "stars": int(r["stars"]) if r["stars"] else None, "rating": float(r["guest_rating"]),
+        "rooms": rooms, "fare": rooms[0]["price"], "breakfast": r["breakfast_included"] == "Yes",
+        "free_cancellation": r["free_cancellation"], "amenities": [a.strip() for a in r["amenities"].split(",") if a.strip()],
+        "in_packages": r["used_in_packages"] or None, "check_in": r["check_in"], "check_out": r["check_out"],
+    }
+
+
+def _fmt_stay(item: dict) -> str:
+    stars = f"{item['stars']}★, " if item["stars"] else ""
+    rooms = "; ".join(f"{x['room_type']} ₹{x['price']:,}/night (up to {x['max_guests']})" for x in item["rooms"])
+    return (f"- {item['name']} ({item['property_type']}, {stars}guest rating {item['rating']}) – {item['city']}, {item['area']} | "
+            f"{rooms} | breakfast {'Yes' if item['breakfast'] else 'No'} | {item['free_cancellation']} | {', '.join(item['amenities'])}")
+
+
+# ---------------- combined ----------------
+
+def _route_title(kind: str, p: Places, text: str) -> str:
+    if kind == "stays":
+        _, label = requested_stay_types(text)
+        where = p.dest_name or p.origin_name or ""
+        label = label or ("hotels" if re.search(r"\bhotels?\b", text, re.I) else "stays")
+        return f"{label[0].upper() + label[1:]} in {where}".strip()
+    label = {"flights": "Flights", "trains": "Trains", "buses": "Buses"}[kind]
+    if p.origin_name and p.dest_name:
+        return f"{label} · {p.origin_name} → {p.dest_name}"
+    return f"{label} · {p.dest_name or p.origin_name}"
+
+
+def lookup(text: str) -> tuple[str, list[dict], list[dict]]:
+    """Matching rows for the question: (prompt block, sources used, structured results for UI cards)."""
     p = find_places(text)
     if not p.all:
-        return "", []
-    want_f, want_t, want_h = bool(FLIGHT_WORDS.search(text)), bool(TRAIN_WORDS.search(text)), bool(HOTEL_WORDS.search(text))
-    if not (want_f or want_t or want_h) and REACH_WORDS.search(text):
-        want_f = want_t = True
-    blocks, sources = [], []
-    for wanted, fn, title, src in [
-        (want_f, lookup_flights, "FLIGHT SCHEDULES", "flights/flight_schedules.csv"),
-        (want_t, lookup_trains, "TRAIN SCHEDULES", "trains/train_schedules.csv"),
-        (want_h, lookup_hotels, "HOTELS", "hotels/hotels.csv"),
-    ]:
+        return "", [], []
+    want_f, want_t, want_b, want_h = wants(text)
+    reach_only = not (FLIGHT_WORDS.search(text) or TRAIN_WORDS.search(text) or BUS_WORDS.search(text) or HOTEL_WORDS.search(text))
+    asked = requested_count(text)
+    n = asked or 6
+    blocks, sources, results = [], [], []
+    specs = [
+        (want_f, "flights", lookup_flights, flight_item, _fmt_flight, "FLIGHT SCHEDULES", "flights/flight_schedules.csv"),
+        (want_t, "trains", lookup_trains, train_item, _fmt_train, "TRAIN SCHEDULES", "trains/train_schedules.csv"),
+        (want_b, "buses", lookup_buses, bus_item, _fmt_bus, "BUS SCHEDULES", "buses/bus_schedules.csv"),
+        (want_h, "stays", lookup_hotels, stay_item, None, "STAYS", "hotels/hotels.csv"),
+    ]
+    for wanted, kind, find, to_item, fmt, title, src in specs:
         if not wanted:
             continue
-        lines = fn(text, p)
-        if lines:
-            blocks.append(f"{title} (from our data; quote exactly, times are local):\n" + "\n".join(lines))
+        rows = find(text, p)
+        if not rows and reach_only:
+            continue  # "how do I reach X": only mention modes we actually have
+        if rows:
+            shown = rows[:n]
+            items = [to_item(r) for r in shown]
+            lines = [_fmt_stay(i) for i in items] if kind == "stays" else [fmt(r) for r in shown]
+            more = f" Showing {len(shown)} of {len(rows)}." if len(rows) > len(shown) else ""
+            fewer = f" The customer asked for {asked} but our data has only {len(rows)}: say so." if asked and len(rows) < asked else ""
+            blocks.append(f"{title} (from our data; quote exactly, times are local).{more}{fewer}\n" + "\n".join(lines))
+            results.append({"kind": kind, "title": _route_title(kind, p, text), "total": len(rows), "items": items})
         else:
-            blocks.append(f"{title}: no matching rows in our data for {', '.join(p.all)}.")
+            _, label = requested_stay_types(text) if kind == "stays" else (None, None)
+            what = label or title.lower()
+            blocks.append(f"{title}: we have no {what} in our data for {', '.join(p.all)}. Say so honestly and offer a consultant.")
         sources.append({"source": src, "title": title.title(), "category": src.split("/")[0]})
     if not blocks:
-        return "", []
-    return "\n\n".join(blocks) + "\nThese are indicative schedules and rates; a travel consultant confirms live availability and books.", sources
+        return "", [], []
+    return ("\n\n".join(blocks) + "\nThese are indicative schedules and rates; a travel consultant confirms live availability and books.",
+            sources, results)

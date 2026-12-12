@@ -64,11 +64,12 @@ FOLLOWUPS |= {
                 "Is there a direct flight from {origin} to {fcity}?", "{origin} to {fcity} flight timings"],
     "trains": ["Train from {tfrom} to {tto}", "Train schedule {tfrom} to {tto}", "Is there an overnight train from {tfrom} to {tto}?"],
     "hotels": ["{stars} star hotels in {hcity}", "Family hotel in {hcity} under 8000 per night", "Where to stay in {hcity}? Any good hotels?",
-               "Hotels in {hcity} with breakfast"],
+               "Hotels in {hcity} with breakfast", "Homestays in {hcity}", "Any villa or farmstay near {hcity}?", "Cheap hostels in {hcity}"],
+    "buses": ["Bus from {bfrom} to {bto}", "AC sleeper bus {bfrom} to {bto}", "Volvo bus timings {bfrom} to {bto}"],
 }
 FOLLOWUP_WEIGHTS = {"price_offers": 20, "visa": 13, "itinerary": 9, "policy": 9, "comparison": 8, "flights_transport": 4,
                     "destination_info": 8, "booking_intent": 10, "human_handover": 5, "complaint": 2,
-                    "flights": 16, "trains": 6, "hotels": 12}
+                    "flights": 16, "trains": 6, "hotels": 12, "buses": 5}
 
 # Destination -> city used in flight / hotel searches. Unoffered ones produce unmet demand.
 FLIGHT_CITY = {
@@ -89,6 +90,10 @@ TRAIN_PAIRS = [("Delhi", "Jaipur", 10), ("Jaipur", "Udaipur", 8), ("Delhi", "Agr
                ("Chennai", "Kochi", 4), ("Kochi", "Alleppey", 5), ("Mumbai", "Goa", 7), ("Jaipur", "Jodhpur", 4),
                ("Delhi", "Udaipur", 4), ("Kolkata", "Darjeeling", 3), ("Lucerne", "Interlaken", 3), ("Venice", "Rome", 2),
                ("Delhi", "Goa", 4), ("Delhi", "Srinagar", 3), ("Mumbai", "Kochi", 3), ("Bengaluru", "Goa", 3)]
+# (from, to, weight); the last few have no bus in our data -> unmet demand
+BUS_PAIRS = [("Jaipur", "Udaipur", 8), ("Delhi", "Manali", 9), ("Delhi", "Jaipur", 7), ("Bengaluru", "Kochi", 6),
+             ("Kochi", "Munnar", 7), ("Mumbai", "Goa", 8), ("Bengaluru", "Goa", 5), ("Udaipur", "Jodhpur", 3),
+             ("Delhi", "Rishikesh", 4), ("Chennai", "Pondicherry", 3), ("Bengaluru", "Coorg", 4)]
 
 # Questions the knowledge base can't answer: these become "information gaps".
 GAP_QUESTIONS = [
@@ -140,6 +145,7 @@ def build_conversation(progress: float) -> tuple[list[tuple[str, str, dict]], st
     alt = RNG.choice([d for d in ["Bali", "Thailand", "Dubai", "Vietnam", "Singapore", "Greece", "Switzerland"] if d != dest])
     trip_key = RNG.choices(list(TRIP), weights=[35, 35, 18, 12])[0]
     tfrom, tto = wpick({(a, b): w for a, b, w in TRAIN_PAIRS})
+    bfrom, bto = wpick({(a, b): w for a, b, w in BUS_PAIRS})
     if dest == "Kerala" and RNG.random() < 0.6:
         tfrom, tto = RNG.choice([("Bengaluru", "Kochi"), ("Chennai", "Kochi"), ("Kochi", "Alleppey")])
     elif dest == "Rajasthan" and RNG.random() < 0.6:
@@ -150,15 +156,16 @@ def build_conversation(progress: float) -> tuple[list[tuple[str, str, dict]], st
         "origin": wpick(ORIGIN_W), "fcity": RNG.choice(FLIGHT_CITY.get(dest, [dest])),
         "hcity": RNG.choice(HOTEL_CITY.get(dest, FLIGHT_CITY.get(dest, [dest]))),
         "stars": RNG.choice([3, 4, 4, 5, 5]), "tfrom": tfrom, "tto": tto,
+        "bfrom": bfrom, "bto": bto,
     }
 
     turns: list[tuple[str, str, dict]] = []
     offered = bool(packages_for(dest))
     # About a third of customers start with logistics: a flight, train or hotel question.
     if RNG.random() < 0.35:
-        kind = RNG.choices(["flights", "hotels", "trains"], weights=[50, 32, 18])[0]
+        kind = RNG.choices(["flights", "hotels", "trains", "buses"], weights=[46, 30, 14, 10])[0]
         turns.append(("user", RNG.choice(FOLLOWUPS[kind]).format(**fill), {}))
-        has_data = offered or kind == "trains"
+        has_data = offered or kind in ("trains", "buses")
         web = not has_data and RNG.random() < 0.65
         turns.append(("assistant", "Here are the options from our data." if has_data else
                       ("We don't have schedules for that in our data; here's what I found online." if web else UNANSWERED_REPLY),

@@ -14,7 +14,7 @@ import {
 } from 'recharts'
 
 // Validated reference palette (dataviz skill): categorical slots 1 & 2, recessive ink and grid.
-const C = { s1: '#257de0', s2: '#f47230', ink2: '#666666', grid: '#ececec' }
+const C = { s1: '#257de0', s2: '#f47230', s3: '#00b894', ink2: '#666666', grid: '#ececec' }
 
 type Kpi = { value: number | null; delta: number | null; delta_unit: '%' | 'pp' | null }
 type Dest = { destination: string; conversations: number; previous: number; growth: number | null; packages: number; offered: boolean; leads: number }
@@ -46,7 +46,7 @@ type Travel = {
   routes: Route[]
   trending_routes: Route[]
   hotels: { city: string; searches: number; previous: number; growth: number | null; found_rate: number | null; stars: Record<string, number> }[]
-  departure_cities: { city: string; flight: number; train: number; total: number }[]
+  departure_cities: { city: string; flight: number; train: number; bus: number; total: number }[]
   unmet: { type: string; origin: string; destination: string; searches: number; label: string }[]
   unmet_destinations: { destination: string; searches: number; by_type: Record<string, number> }[]
   web_searches: number
@@ -67,7 +67,7 @@ type Pricing = {
 }
 
 const REFRESH_MS = 30_000
-const TYPE_ICON: Record<string, string> = { Flight: '✈️', Train: '🚆', Hotel: '🏨' }
+const TYPE_ICON: Record<string, string> = { Flight: '✈️', Train: '🚆', Bus: '🚌', Hotel: '🏨' }
 
 function Growth({ g }: { g: number | null }) {
   if (g == null) return <span className="muted small-inline">new</span>
@@ -304,7 +304,7 @@ export default function AdminPage() {
           </div>
         </div>
 
-        <Panel title="Top searched routes" sub="Flight and train searches by route">
+        <Panel title="Top searched routes" sub="Flight, train and bus searches by route">
           <div className="tbl-wrap short">
             <table className="tbl">
               <thead><tr><th>Route</th><th>Searches</th><th>Change</th><th>Data</th></tr></thead>
@@ -347,6 +347,7 @@ export default function AdminPage() {
           <div className="legend">
             <span><i style={{ background: C.s1 }} /> Flights</span>
             <span><i style={{ background: C.s2 }} /> Trains</span>
+            <span><i style={{ background: C.s3 }} /> Buses</span>
           </div>
           <ResponsiveContainer width="100%" height={Math.max(160, data.travel.departure_cities.length * 28)}>
             <BarChart data={data.travel.departure_cities} layout="vertical" margin={{ top: 0, right: 28, left: 8, bottom: 0 }} barCategoryGap={4}>
@@ -354,12 +355,13 @@ export default function AdminPage() {
               <YAxis type="category" dataKey="city" width={88} tick={{ fontSize: 12, fill: '#374151' }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#f3f4f6' }} />
               <Bar dataKey="flight" name="Flights" stackId="a" fill={C.s1} stroke="#fff" strokeWidth={1} />
-              <Bar dataKey="train" name="Trains" stackId="a" fill={C.s2} stroke="#fff" strokeWidth={1} radius={[0, 4, 4, 0]} />
+              <Bar dataKey="train" name="Trains" stackId="a" fill={C.s2} stroke="#fff" strokeWidth={1} />
+              <Bar dataKey="bus" name="Buses" stackId="a" fill={C.s3} stroke="#fff" strokeWidth={1} radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Hotel demand by city" sub="Hotel searches, star level asked for, and whether we have hotels there">
+        <Panel title="Stay demand by city" sub="Hotel and other stay searches, star level asked for, and whether we have stays there">
           <div className="tbl-wrap short">
             <table className="tbl">
               <thead><tr><th>City</th><th>Searches</th><th>Change</th><th>Stars asked</th><th>Data</th></tr></thead>

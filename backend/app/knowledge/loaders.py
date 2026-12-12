@@ -72,6 +72,7 @@ SKIP = {
     "flights/flight_schedules.csv",
     "trains/train_schedules.csv",
     "hotels/hotels.csv",
+    "buses/bus_schedules.csv",
     "README.md",
 }
 

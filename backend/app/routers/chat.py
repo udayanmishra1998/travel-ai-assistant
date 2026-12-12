@@ -62,6 +62,7 @@ async def conversation(conversation_id: str):
                 for s in m["sources"]
             ]
             item["feedback"] = m["feedback"]
+            item["results"] = m.get("results") or []
         out.append(item)
     return {"conversation_id": conversation_id, "messages": out, "lead_captured": db.has_lead(conversation_id)}
 
@@ -104,7 +105,8 @@ async def chat_stream(req: ChatRequest):
 def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
     answered = not tagging.is_unanswered(result["reply"])
     # Hold the prices just shown, then report the hold on the cards.
-    pricing.record_quotes(req.conversation_id, result["packages"])
+    compared = [p for r in result.get("results", []) if r["kind"] == "compare" for p in r["packages"]]
+    pricing.record_quotes(req.conversation_id, result["packages"] + compared)
     if result["packages"]:
         priced = pricing.priced_packages(req.conversation_id)
         result = {**result, "packages": [priced[p["id"]] for p in result["packages"]]}
@@ -112,11 +114,15 @@ def _finish_turn(req: ChatRequest, tags: dict, result: dict) -> dict:
         req.conversation_id, "assistant", result["reply"],
         packages=[p["id"] for p in result["packages"]],
         sources=[s["source"] for s in result["sources"]],
+        results=result.get("results", []),
         answered=int(answered),
         web_used=int(any(s.get("category") == "web" for s in result["sources"])),
     )
 
     reason = tagging.handover_reason(tags, answered)
+    found_options = any(r["kind"] in ("flights", "trains", "buses", "stays") and r.get("items") for r in result.get("results", []))
+    if reason == "destination_not_offered" and found_options:
+        reason = None  # no package there, but we did show flights/trains/buses/stays they can book
     handover = None
     if reason:
         prof = db.conversation_profile(req.conversation_id)

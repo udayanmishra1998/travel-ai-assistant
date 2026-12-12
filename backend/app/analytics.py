@@ -51,7 +51,7 @@ def _period(c, since: str, until: str) -> dict:
     }
 
 
-TYPE_LABELS = {"flight": "Flight", "train": "Train", "hotel": "Hotel"}
+TYPE_LABELS = {"flight": "Flight", "train": "Train", "bus": "Bus", "hotel": "Hotel"}
 
 
 def _travel(c, s: str, p: str, e: str) -> dict:
@@ -70,7 +70,7 @@ def _travel(c, s: str, p: str, e: str) -> dict:
             if not t:
                 continue
             (mix if cur else mix_prev)[t] += 1
-            if t in ("flight", "train") and r["destination_place"]:
+            if t in ("flight", "train", "bus") and r["destination_place"]:
                 key = (t, r["origin"] or "Any city", r["destination_place"])
                 routes[key]["cur" if cur else "prev"] += 1
                 if cur:
@@ -103,10 +103,10 @@ def _travel(c, s: str, p: str, e: str) -> dict:
     ]
     hotel_rows.sort(key=lambda x: -x["searches"])
 
-    dep = defaultdict(lambda: {"flight": 0, "train": 0})
+    dep = defaultdict(lambda: {"flight": 0, "train": 0, "bus": 0})
     for (o, t), n in origins.items():
         dep[o][t] += n
-    departure = sorted(({"city": o, **v, "total": v["flight"] + v["train"]} for o, v in dep.items()), key=lambda x: -x["total"])
+    departure = sorted(({"city": o, **v, "total": v["flight"] + v["train"] + v["bus"]} for o, v in dep.items()), key=lambda x: -x["total"])
 
     unmet_rows = [
         {"type": TYPE_LABELS.get(t, t), "origin": o, "destination": d, "searches": n,
@@ -128,7 +128,7 @@ def _travel(c, s: str, p: str, e: str) -> dict:
 
     return {
         "mix": [{"type": TYPE_LABELS[t], "searches": mix[t], "previous": mix_prev[t], "growth": _delta(mix[t], mix_prev[t])}
-                for t in ("flight", "train", "hotel")],
+                for t in ("flight", "train", "bus", "hotel")],
         "routes": route_rows[:12],
         "trending_routes": trending_routes,
         "hotels": hotel_rows[:10],

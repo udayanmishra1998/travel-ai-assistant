@@ -5,17 +5,20 @@ import asyncio
 import re
 
 import numpy as np
+from urllib.parse import urlparse
 
 from . import llm
-from . import pricing
+from . import db, pricing
+from .knowledge import rich
+from .knowledge.catalogue import packages_for_destination
 from .knowledge.catalogue import catalogue_brief, get_package
 from .knowledge.index import Index
 from . import websearch
 from .knowledge.matcher import matches_block, parse_prefs
-from .knowledge.schedules import lookup as lookup_schedules
+from .knowledge.schedules import find_places, lookup as lookup_schedules, wants as travel_wants
 
 PKG_RE = re.compile(r"PKG-[A-Z]{2}-\d{3}")
-PACKAGES_LINE_RE = re.compile(r"^\s*PACKAGES:\s*(.*)$", re.MULTILINE | re.IGNORECASE)
+PACKAGES_LINE_RE = re.compile(r"^\s*[*_`]*\s*PACKAGES\s*:[*_`]*\s*(.*)$", re.MULTILINE | re.IGNORECASE)
 
 # ---------------- greetings ----------------
 # Pure greetings / "what can you do" get a fixed, capability-led welcome: instant,
@@ -66,7 +69,7 @@ def is_greeting(text: str) -> bool:
 
 
 def _canned_result(reply: str) -> dict:
-    return {"reply": reply, "packages": [], "sources": []}
+    return {"reply": reply, "packages": [], "sources": [], "results": []}
 
 
 SYSTEM_PROMPT = """You are "Wanda", the virtual holiday advisor of Wanderly Holidays, an Indian travel company.
@@ -82,7 +85,7 @@ RULES
 - If the customer only greets you, makes small talk or asks what you can do, greet them warmly and briefly explain what you can help with (finding packages for their budget and dates, comparing packages, visas and documents, flights/trains/hotels, policies and offers, a callback from a consultant), then ask what they'd like to start with. Do not recommend or list any packages in that reply.
 - Only when the customer wants a recommendation and key details are missing, ask ONE short question (budget, travel month or who is travelling), after suggesting something useful if you can.
 - When comparing packages, use a short markdown table (price, duration, best season, key inclusions, visa).
-- For flights, trains and hotels, use the LOOKUP RESULTS rows: quote times, fares and hotel rates exactly, list at most 4 options, and say a consultant confirms live availability and books. Never invent flight numbers, timings or hotels.
+- For flights, trains, buses and stays (hotels, homestays, guesthouses, farmstays, hostels, villas, apartments, houseboats), use only the LOOKUP RESULTS rows: quote times, fares and rates exactly and say a consultant confirms live availability and books. Never invent flight numbers, timings, operators or properties. If we have no data for what they asked (e.g. PG accommodation or a route we don't cover), say so plainly.
 - If WEB RESULTS are given, you may use them for general travel information and name the website; never use them for our prices or policies.
 - Stay on travel topics. Politely decline unrelated requests.
 - Format: short paragraphs; bullet lists with no blank lines between bullets.
@@ -153,7 +156,7 @@ def _extract_packages(text: str) -> tuple[str, list[str]]:
     text = re.sub(r"\*\*\s*\*\*:?\s*", "", text)   # empty bold left behind, e.g. "**PKG-..**:"
     text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
     text = re.sub(r"\*\*\s*\(([^()*\n]+)\)\s*\*\*", r"**\1**", text)  # "**PKG-.. (Name)**" -> "**Name**"
-    text = re.sub(r"\*\*\s+([^*\n]+?)\*\*", r"**\1**", text)
+    text = re.sub(r"(^|[\s(])\*\*[ \t]+(?=\S)", r"\1**", text, flags=re.M)  # "** Name**" left after removing an id
     text = _tidy(text)
     seen, out = set(), []
     for i in ids:
@@ -163,8 +166,27 @@ def _extract_packages(text: str) -> tuple[str, list[str]]:
     return text.strip(), out[:3]
 
 
-async def _prepare(messages: list[dict], on_status=None, conversation_id: str | None = None) -> tuple[list[dict], list[dict]]:
-    """Build the model input and return it with the sources used.
+TRAVEL_KINDS = {"flights", "trains", "buses", "stays", "visa"}
+ASKS_PACKAGES_RE = re.compile(r"\b(package|trip|holiday|tour|honeymoon|vacation|itinerar)", re.I)
+ITINERARY_RE = re.compile(r"itinerar|day[- ]by[- ]day|day[- ]?wise|each day|plan for day|what (will|do) we do|schedule of the (trip|tour)", re.I)
+COMPARE_RE = re.compile(r"\b(compare|comparison|vs\.?|versus|difference between|which is better)\b", re.I)
+VISA_RE = re.compile(r"\b(visa|passport|schengen|documents?|embassy)\b", re.I)
+
+CARDS_NOTE = """
+
+CARDS SHOWN TO THE CUSTOMER
+The customer sees the LOOKUP RESULTS above as cards under your reply ({kinds}), each with a "Request booking" button.
+Do NOT list the options again. Write 1-3 short sentences: how many options there are, point out the cheapest, fastest
+or best-rated one, say so if there are fewer than they asked for, and offer a consultant to book. Do not add a PACKAGES line."""
+VISA_NOTE = """
+
+VISA CHECKLIST CARD
+The customer sees a visa checklist card ({dest}) with documents, fees and processing time. Summarise the requirement
+in 1-2 sentences and point them to the checklist; don't repeat the document list."""
+
+
+async def _prepare(messages: list[dict], on_status=None, conversation_id: str | None = None) -> tuple[list[dict], list[dict], dict]:
+    """Build the model input and return it with the sources used and the structured results for UI cards.
 
     Context, in order of trust: package matcher and schedule/hotel lookups (exact,
     computed in code) > retrieved company documents > web results (fallback only).
@@ -182,22 +204,43 @@ async def _prepare(messages: list[dict], on_status=None, conversation_id: str | 
     if matches:
         system += "\nMATCHES FOR THIS CUSTOMER (computed exactly from the catalogue; trust these over your own reading)\n" + matches
 
-    structured, lookup_sources = lookup_schedules(question)
-    if not structured and len(user_turns) > 1:  # follow-up like "and trains?" reuses the previous places
-        structured, lookup_sources = lookup_schedules(" ".join(user_turns[-2:]))
+    structured, lookup_sources, results = lookup_schedules(question)
+    if not structured and _is_travel_followup(question, user_turns):  # "and trains?" / "what about from Mumbai?"
+        structured, lookup_sources, results = lookup_schedules(" ".join(user_turns[-2:]))
     if structured:
         system += "\n\nLOOKUP RESULTS\n" + structured
+    if results:
+        system += CARDS_NOTE.format(kinds=", ".join(r["kind"] for r in results))
+    if ITINERARY_RE.search(question) and not COMPARE_RE.search(question):
+        priced = pricing.priced_packages(conversation_id)
+        pkg = (_packages_named(question, priced) or [None])[0] or _last_shown_package(conversation_id, priced)
+        if pkg and (card := rich.itinerary_card(pkg)):
+            results.append({"kind": "itinerary", "title": f"Day-by-day plan · {pkg['name']}", **card})
+            days = "\n".join(f"Day {d['day']}: {d['title']}. {d['details']}" for d in card["days"])
+            system += (f"\n\nITINERARY ({pkg['name']}, {pkg['nights']}N/{pkg['days']}D), from our itinerary document:\n{days}\n"
+                       "The customer sees this day-by-day plan as a timeline card. Give a 2-3 sentence overview of the "
+                       "highlights; don't repeat every day. Do not add a PACKAGES line.")
+    if VISA_RE.search(question):
+        cards = rich.visa_cards(question) or (rich.visa_cards(" ".join(user_turns[-2:])) if len(user_turns) > 1 else [])
+        for c in cards:
+            results.append({"kind": "visa", "title": f"Visa checklist · {c['destination']}", **c})
+        if cards:
+            system += VISA_NOTE.format(dest=", ".join(c["destination"] for c in cards))
 
-    sources = _sources(hits) if not lookup_sources else lookup_sources + _sources(hits)[:1]
+    sources = _sources(hits) if not lookup_sources else lookup_sources  # schedule answers cite the schedule data only
     reason = websearch.should_search(question, [c.text for c, _ in hits], bool(structured), parse_prefs(question).not_offered)
     if reason:
         if on_status:
             await on_status("Searching the web…")
-        results = await websearch.search(question)
-        if results:
-            system += "\n\n" + websearch.results_block(results)
-            sources = [{"source": r["url"], "title": r["title"], "category": "web", "url": r["url"]} for r in results[:3]] + sources[:1]
-    return [{"role": "system", "content": system}] + messages, sources
+        web = await websearch.search(question)
+        if web:
+            system += "\n\n" + websearch.results_block(web)
+            sources = [{"source": r["url"], "title": r["title"], "category": "web", "url": r["url"]} for r in web[:3]] + sources[:1]
+            results.append({"kind": "web", "title": "From the web", "items": [
+                {"id": r["url"], "title": r["title"], "url": r["url"], "site": urlparse(r["url"]).netloc.removeprefix("www."),
+                 "snippet": (r.get("snippet") or "")[:220]} for r in web[:4]]})
+    ctx = {"question": question, "results": results}
+    return [{"role": "system", "content": system}] + messages, sources, ctx
 
 
 def _sources(hits) -> list[dict]:
@@ -209,10 +252,97 @@ def _sources(hits) -> list[dict]:
     return out
 
 
-def _finish(raw: str, hits: list, conversation_id: str | None = None) -> dict:
+def _is_travel_followup(question: str, user_turns: list[str]) -> bool:
+    """Short follow-up to a flight/train/bus/stay question that only adds a mode or a place."""
+    if len(user_turns) < 2 or len(question.split()) > 8:
+        return False
+    if COMPARE_RE.search(question) or ITINERARY_RE.search(question) or VISA_RE.search(question) or ASKS_PACKAGES_RE.search(question):
+        return False
+    if not any(travel_wants(user_turns[-2])):
+        return False
+    return any(travel_wants(question)) or bool(find_places(question).all)
+
+
+# Lines that list items; when cards show the items, these duplicate them.
+_LIST_LINE = re.compile(r"^\s*(?:[-*•+]|\d+[.)])\s+|^\s*\|")
+
+
+def _trim_for_cards(reply: str, results: list[dict]) -> str:
+    """Small models re-list every option even when told not to; the cards already show them, so keep only the prose."""
+    if not any(r["kind"] in TRAVEL_KINDS | {"compare", "itinerary"} for r in results):
+        return reply
+    kept = [ln for ln in reply.splitlines() if not _LIST_LINE.match(ln)]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    # Drop a dangling lead-in like "Here's a quick comparison:" whose list we removed.
+    text = re.sub(r"(?m)[^.!?\n]*:[ \t]*$", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    # If only the generic "a consultant can book" line survived, use a plain summary instead.
+    substance = " ".join(x for x in re.split(r"(?<=[.!?])\s+", text) if "consultant" not in x.lower())
+    return text if len(substance) >= 25 else _cards_summary(results)
+
+
+def _cards_summary(results: list[dict]) -> str:
+    """Plain summary used when nothing but a list was written."""
+    parts = []
+    for r in results:
+        if r["kind"] in ("flights", "trains", "buses", "stays"):
+            noun = {"flights": "flight", "trains": "train", "buses": "bus", "stays": "place to stay"}[r["kind"]]
+            plural = {"flights": "flights", "trains": "trains", "buses": "buses", "stays": "places to stay"}[r["kind"]]
+            cheapest = min((i["fare"] for i in r["items"] if i.get("fare")), default=None)
+            line = f"I found {r['total']} {noun if r['total'] == 1 else plural} ({r['title'].split('·')[-1].strip()})"
+            parts.append(line + (f", from ₹{cheapest:,}." if cheapest else "."))
+        elif r["kind"] == "compare":
+            parts.append("Here's a side-by-side comparison of " + " and ".join(p["name"] for p in r["packages"]) + ".")
+        elif r["kind"] == "itinerary":
+            parts.append(f"Here's the day-by-day plan for {r['name']}.")
+    parts.append("A travel consultant can confirm live availability and book any of these for you.")
+    return " ".join(parts)
+
+
+def _packages_named(text: str, priced: dict[str, dict]) -> list[dict]:
+    """First package for each destination the customer named, in order."""
+    out = []
+    for d in parse_prefs(text).destinations:
+        p = next((priced[x["id"]] for x in packages_for_destination(d) if x["id"] in priced), None)
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def _last_shown_package(conversation_id: str | None, priced: dict[str, dict]) -> dict | None:
+    if not conversation_id:
+        return None
+    for m in reversed(db.recent_messages(conversation_id, 10)):
+        if m["role"] == "assistant" and m["packages"]:
+            return priced.get(m["packages"][0])
+    return None
+
+
+def _finish(raw: str, hits: list, conversation_id: str | None = None, ctx: dict | None = None) -> dict:
+    """Clean the reply and attach cards: packages, lookups, comparison table, itinerary, visa, web."""
     reply, pkg_ids = _extract_packages(raw)
     priced = pricing.priced_packages(conversation_id)
-    return {"reply": reply, "packages": [priced[i] for i in pkg_ids if i in priced], "sources": hits[:4]}
+    packages = [priced[i] for i in pkg_ids if i in priced]
+    ctx = ctx or {}
+    question, results = ctx.get("question", ""), list(ctx.get("results", []))
+
+    # Flight/train/bus/stay/visa answers don't get stray package cards unless they asked about packages.
+    if any(r["kind"] in TRAVEL_KINDS for r in results) and not ASKS_PACKAGES_RE.search(question):
+        packages = []
+
+    if COMPARE_RE.search(question):
+        cand = packages if len(packages) >= 2 else _packages_named(question, priced)
+        if len(cand) >= 2:
+            results.append({"kind": "compare", "title": "Side-by-side comparison", **rich.compare_card(cand)})
+            packages = []
+    elif ITINERARY_RE.search(question) and not any(r["kind"] == "itinerary" for r in results):
+        pkg = (_packages_named(question, priced) or packages or [None])[0] or _last_shown_package(conversation_id, priced)
+        if pkg and (card := rich.itinerary_card(pkg)):
+            results.append({"kind": "itinerary", "title": f"Day-by-day plan · {pkg['name']}", **card})
+            packages = []
+    if any(r["kind"] in ("itinerary", "compare") for r in results):
+        packages = []  # the timeline / table already shows the package
+    return {"reply": _trim_for_cards(reply, results), "packages": packages, "sources": hits[:4], "results": results}
 
 
 def _last_user(messages: list[dict]) -> str:
@@ -222,8 +352,8 @@ def _last_user(messages: list[dict]) -> str:
 async def answer(messages: list[dict], conversation_id: str | None = None) -> dict:
     if reply := canned_reply(_last_user(messages)):
         return _canned_result(reply)
-    model_input, sources = await _prepare(messages, conversation_id=conversation_id)
-    return _finish(await llm.chat(model_input), sources, conversation_id)
+    model_input, sources, ctx = await _prepare(messages, conversation_id=conversation_id)
+    return _finish(await llm.chat(model_input), sources, conversation_id, ctx)
 
 
 # ---------------- streaming ----------------
@@ -293,7 +423,7 @@ async def answer_stream(messages: list[dict], conversation_id: str | None = None
             pass
     while not statuses.empty():
         yield "status", statuses.get_nowait()
-    model_input, hits = prep.result()
+    model_input, hits, ctx = prep.result()
     cleaner, raw = StreamCleaner(), []
     async for token in llm.chat_stream(model_input):
         raw.append(token)
@@ -301,4 +431,4 @@ async def answer_stream(messages: list[dict], conversation_id: str | None = None
             yield "token", text
     if text := cleaner.flush():
         yield "token", text
-    yield "done", _finish("".join(raw), hits, conversation_id)
+    yield "done", _finish("".join(raw), hits, conversation_id, ctx)

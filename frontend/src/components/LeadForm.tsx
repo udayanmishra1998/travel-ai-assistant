@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-export type Prefill = { destination?: string; travel_month?: string; budget?: number | null }
+export type Prefill = { destination?: string; travel_month?: string; budget?: number | null; notes?: string }
 
 type Props = {
   conversationId: string
@@ -20,7 +20,7 @@ export default function LeadForm({ conversationId, reason, message, prefill, onD
     destination: prefill?.destination ?? '',
     travel_month: prefill?.travel_month ?? '',
     travellers: '2',
-    notes: '',
+    notes: prefill?.notes ?? '',
   })
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)

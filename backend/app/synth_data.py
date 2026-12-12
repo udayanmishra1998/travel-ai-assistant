@@ -1,4 +1,4 @@
-"""Generate SAMPLE flight schedules, train schedules and hotel data into data/.
+"""Generate SAMPLE flight, train and bus schedules and stays (hotels and more) into data/.
 
     .venv/bin/python -m app.synth_data
 
@@ -221,9 +221,12 @@ def hotels() -> list[dict]:
             area = RNG.choice(areas)
             ams = ", ".join(sorted(RNG.sample(AMENITIES, 4 + stars - 3)))
             rating = round(min(4.9, RNG.uniform(3.6, 4.2) + (stars - 3) * 0.25), 1)
+            ptype = ("Resort" if "Resort" in name else "Boutique hotel" if "Boutique" in name else
+                     "Heritage hotel" if "Palace" in name else "Villa resort" if "Villas" in name else "Hotel")
             for room, rmult in ROOMS[stars]:
                 rows.append({
-                    "hotel_id": hotel_id, "hotel_name": name, "city": city, "country": country, "area": area,
+                    "hotel_id": hotel_id, "hotel_name": name, "property_type": ptype,
+                    "city": city, "country": country, "area": area,
                     "stars": stars, "guest_rating": rating, "room_type": room,
                     "price_per_night_inr": int(round(base * mult * rmult / 100) * 100),
                     "max_guests": 4 if "Family" in room or "Villa" in room else 3 if "Suite" in room else 2,
@@ -238,6 +241,122 @@ def hotels() -> list[dict]:
     return rows
 
 
+# ---------------------------------------------------------------- other stays
+# city -> [(property_type, name, area, rooms [(room, INR/night, max guests)], rating, amenities, breakfast)]
+OTHER_STAYS = {
+    "Udaipur": [("Homestay", "Haveli Courtyard Homestay", "Old City", [("Private room, attached bath", 2800, 2), ("Family room", 4200, 4)], 4.6, "Home-cooked meals, Rooftop lake view, Free Wi-Fi", "Yes"),
+                ("Farmstay", "Aravalli Mango Orchard Farmstay", "Badi village", [("Garden cottage", 5200, 3), ("Luxury tent", 6400, 2)], 4.5, "Organic farm tour, Bonfire, Village walk, Pool", "Yes"),
+                ("Guesthouse", "Gangaur Ghat Guesthouse", "Lake Pichola", [("Double room", 1900, 2)], 4.1, "Lake view, Free Wi-Fi", "No")],
+    "Jaipur": [("Homestay", "Pink Lane Family Homestay", "C-Scheme", [("Private room, attached bath", 2400, 2), ("Family room", 3600, 4)], 4.5, "Home-cooked meals, Cooking class, Free Wi-Fi", "Yes"),
+               ("Farmstay", "Amer Hills Farmhouse", "Amer Road", [("Farmhouse room", 4800, 3), ("Entire farmhouse (4 bedrooms)", 18500, 10)], 4.4, "Private lawn, Pool, Bonfire, Camel cart ride", "Yes"),
+               ("Hostel", "Hawa Backpackers Hostel", "MI Road", [("Bed in 6-bed dorm", 650, 1), ("Private room", 1800, 2)], 4.3, "Common kitchen, Rooftop café, City walks", "No")],
+    "Jodhpur": [("Homestay", "Blue City Haveli Homestay", "Old City", [("Private room, attached bath", 2200, 2)], 4.6, "Fort view terrace, Home-cooked meals", "Yes")],
+    "Munnar (Kerala)": [("Homestay", "Tea Valley Plantation Homestay", "Chithirapuram", [("Valley-view room", 3200, 2), ("Family room", 4500, 4)], 4.7, "Plantation walk, Home-cooked Kerala meals", "Yes"),
+                        ("Farmstay", "Cardamom Hills Farmstay", "Pallivasal", [("Wooden cottage", 4600, 3)], 4.5, "Spice farm tour, Bonfire, Trekking", "Yes")],
+    "Alleppey (Kerala)": [("Houseboat", "Vembanad Premium Houseboat", "Punnamada", [("1-bedroom houseboat (day cruise + night)", 9500, 2), ("2-bedroom houseboat", 15800, 4)], 4.6, "All meals on board, AC bedrooms, Backwater cruise", "Yes"),
+                          ("Homestay", "Paddy Fields Homestay", "Kainakary", [("Private room", 2600, 2)], 4.4, "Canoe ride, Home-cooked meals", "Yes")],
+    "Havelock (Andaman)": [("Guesthouse", "Radhanagar Beach Huts", "Radhanagar", [("Beach hut", 3400, 2)], 4.2, "Beach access, Scuba desk", "No")],
+    "Ubud (Bali)": [("Villa", "Tegallalang Jungle Pool Villa", "Tegallalang", [("2-bedroom private pool villa", 21000, 4)], 4.8, "Private pool, Butler, Rice-terrace view", "Yes"),
+                    ("Homestay", "Ubud Family Compound Homestay", "Central Ubud", [("Garden room", 2900, 2)], 4.6, "Balinese breakfast, Yoga mornings", "Yes")],
+    "Seminyak (Bali)": [("Villa", "Seminyak Sunset Villas", "Seminyak", [("1-bedroom pool villa", 14500, 2), ("3-bedroom pool villa", 32000, 6)], 4.7, "Private pool, Daily housekeeping, Beach shuttle", "Yes")],
+    "Phuket": [("Villa", "Kata Cliff Pool Villa", "Kata", [("3-bedroom sea-view villa", 29500, 6)], 4.6, "Private pool, Chef on request, Sea view", "No"),
+               ("Hostel", "Patong Social Hostel", "Patong", [("Bed in 8-bed dorm", 900, 1), ("Private room", 2600, 2)], 4.2, "Pool, Bar, Tours desk", "No")],
+    "Santorini": [("Villa", "Oia Caldera Cave Villa", "Oia", [("Cave suite with plunge pool", 38000, 2)], 4.8, "Caldera view, Plunge pool, Breakfast on terrace", "Yes")],
+    "Interlaken": [("Guesthouse", "Jungfrau Chalet Guesthouse", "Interlaken Ost", [("Double room, shared bath", 9200, 2), ("Family room", 14800, 4)], 4.4, "Mountain view, Shared kitchen", "Yes")],
+    "Zermatt": [("Guesthouse", "Matterhorn View Pension", "Winkelmatten", [("Double room", 12500, 2)], 4.5, "Matterhorn view, Ski storage", "Yes")],
+    "Paris": [("Hostel", "Montmartre Loft Hostel", "Montmartre", [("Bed in 6-bed dorm", 3200, 1), ("Private room", 9800, 2)], 4.1, "Free Wi-Fi, Café, Walking tours", "No"),
+              ("Service apartment", "Opéra City Apartments", "Opéra", [("1-bedroom apartment", 17500, 3), ("2-bedroom apartment", 26000, 5)], 4.3, "Kitchen, Washing machine, Free Wi-Fi", "No")],
+    "Rome": [("Guesthouse", "Trastevere Bed & Breakfast", "Trastevere", [("Double room", 8600, 2)], 4.5, "Italian breakfast, Free Wi-Fi", "Yes"),
+             ("Hostel", "Termini Travellers Hostel", "Termini", [("Bed in 6-bed dorm", 2700, 1)], 4.0, "Free Wi-Fi, Lockers", "No")],
+    "Athens": [("Guesthouse", "Plaka Rooftop Guesthouse", "Plaka", [("Double room, Acropolis view", 7800, 2)], 4.4, "Rooftop terrace, Free Wi-Fi", "Yes")],
+    "Dubai": [("Service apartment", "Marina Bay Serviced Apartments", "Marina", [("1-bedroom apartment", 11500, 3), ("2-bedroom apartment", 17800, 5)], 4.3, "Kitchen, Pool, Gym, Metro nearby", "No"),
+              ("Hostel", "Deira Creek Hostel", "Deira", [("Bed in 6-bed dorm", 1700, 1)], 3.9, "Free Wi-Fi, Common lounge", "No")],
+    "Singapore": [("Service apartment", "Orchard Residences", "Orchard", [("Studio apartment", 13800, 2), ("2-bedroom apartment", 24500, 5)], 4.4, "Kitchen, Pool, Gym", "No"),
+                  ("Hostel", "Bugis Capsule Hostel", "Bugis", [("Capsule bed", 2600, 1)], 4.1, "Free Wi-Fi, Lockers, Breakfast", "Yes")],
+    "Kuala Lumpur": [("Service apartment", "KLCC Skyline Suites", "KLCC", [("1-bedroom apartment", 6900, 3)], 4.3, "Infinity pool, Kitchen, Twin Towers view", "No")],
+    "Hanoi": [("Hostel", "Old Quarter Lantern Hostel", "Old Quarter", [("Bed in 8-bed dorm", 600, 1), ("Private room", 2100, 2)], 4.4, "Free breakfast, Street-food tours", "Yes"),
+              ("Homestay", "Hoan Kiem Family Homestay", "Hoan Kiem", [("Private room", 2300, 2)], 4.6, "Home-cooked dinner, Free bikes", "Yes")],
+}
+
+
+def other_stays(start_id: int) -> list[dict]:
+    """Homestays, farmstays, guesthouses, hostels, villas, houseboats and service apartments."""
+    rows, n = [], start_id
+    for city, stays in OTHER_STAYS.items():
+        country = HOTEL_CITIES[city][0]
+        for ptype, name, area, rooms, rating, amenities, breakfast in stays:
+            n += 1
+            for room, price, guests in rooms:
+                rows.append({
+                    "hotel_id": f"HTL-{n:03d}", "hotel_name": name, "property_type": ptype,
+                    "city": city, "country": country, "area": area, "stars": "", "guest_rating": rating,
+                    "room_type": room, "price_per_night_inr": price, "max_guests": guests,
+                    "breakfast_included": breakfast, "amenities": amenities,
+                    "check_in": "14:00" if country == "India" else "15:00", "check_out": "11:00",
+                    "free_cancellation": RNG.choice(["Up to 7 days before", "Up to 3 days before", "Non-refundable rate"]),
+                    "used_in_packages": "",
+                    "booking": "Request via travel consultant (availability confirmed at booking)",
+                    "note": NOTE,
+                })
+    return rows
+
+
+# ---------------------------------------------------------------- buses
+BUS_ROUTES = [
+    # from, boarding, to, drop, hours, departures, base fare
+    ("Delhi", "Kashmere Gate ISBT", "Jaipur", "Sindhi Camp", 5.5, [6.5, 14.0, 23.0], 750),
+    ("Delhi", "Anand Vihar ISBT", "Agra", "Idgah Bus Stand", 4.0, [6.0, 15.0], 520),
+    ("Delhi", "Majnu Ka Tilla", "Manali", "Manali Mall Road", 13.5, [17.5, 19.0], 1450),
+    ("Delhi", "Kashmere Gate ISBT", "Udaipur", "Udiapole", 14.0, [18.0], 1350),
+    ("Jaipur", "Sindhi Camp", "Udaipur", "Udiapole", 7.0, [7.0, 22.5], 680),
+    ("Jaipur", "Sindhi Camp", "Jodhpur", "Paota Circle", 6.0, [8.0, 23.0], 560),
+    ("Udaipur", "Udiapole", "Jodhpur", "Paota Circle", 5.5, [8.5, 15.0], 520),
+    ("Bengaluru", "Majestic (Kempegowda)", "Kochi", "Vyttila Hub", 10.5, [20.0, 21.5], 1150),
+    ("Bengaluru", "Madiwala", "Munnar", "Munnar Town", 12.0, [19.5], 1250),
+    ("Bengaluru", "Majestic (Kempegowda)", "Goa", "Panaji KTC", 11.0, [19.0, 21.0], 1200),
+    ("Kochi", "Vyttila Hub", "Munnar", "Munnar Town", 4.5, [6.0, 10.0, 14.0], 260),
+    ("Kochi", "Vyttila Hub", "Alleppey", "Alappuzha KSRTC", 1.5, [7.0, 9.0, 12.0, 16.0], 110),
+    ("Chennai", "Koyambedu CMBT", "Kochi", "Vyttila Hub", 12.0, [19.0], 1100),
+    ("Mumbai", "Dadar East", "Goa", "Mapusa", 12.0, [18.0, 20.0], 1150),
+    ("Mumbai", "Borivali", "Udaipur", "Udiapole", 14.5, [16.0], 1400),
+]
+BUS_OPERATORS = {  # operators by region, so a Kerala operator never runs Delhi-Manali
+    "north": ["RoyalRoute Travels", "Himalayan Volvo Lines", "GreenLine Coaches"],
+    "rajasthan": ["RoyalRoute Travels", "Desert Wind Travels"],
+    "south": ["Kerala Konnect", "GreenLine Coaches"],
+    "west": ["Konkan Star Travels", "GreenLine Coaches"],
+}
+BUS_REGION = {"Delhi": "north", "Manali": "north", "Agra": "north", "Jaipur": "rajasthan", "Udaipur": "rajasthan",
+              "Jodhpur": "rajasthan", "Bengaluru": "south", "Kochi": "south", "Munnar": "south", "Alleppey": "south",
+              "Chennai": "south", "Mumbai": "west", "Goa": "west"}
+BUS_TYPES = [("AC Sleeper (2+1)", 1.25, "Blanket, Charging point, Water bottle, Reading light"),
+             ("Volvo AC Semi-Sleeper (2+2)", 1.0, "Charging point, Water bottle"),
+             ("Non-AC Seater (2+2)", 0.55, "")]
+
+
+def buses() -> list[dict]:
+    rows, n = [], 0
+    for fr, board, to, drop, hours, deps, fare in BUS_ROUTES:
+        for direction in (0, 1):
+            a, ab, b, bb = (fr, board, to, drop) if direction == 0 else (to, drop, fr, board)
+            for dep in deps:
+                n += 1
+                btype, mult, amen = RNG.choice(BUS_TYPES if hours >= 6 else BUS_TYPES[1:])
+                dur = hours + RNG.uniform(-0.3, 0.5)
+                d = (dep + (RNG.choice([0, 1, 2]) if direction else 0)) % 24
+                arr = d + dur
+                rows.append({
+                    "bus_id": f"BUS-{n:03d}", "operator": RNG.choice(BUS_OPERATORS[BUS_REGION.get(fr, "north")]), "bus_type": btype,
+                    "from_city": a, "boarding_point": ab, "to_city": b, "drop_point": bb,
+                    "departure": _hhmm(d), "arrival": _hhmm(arr) + (" (+1)" if arr >= 24 else ""),
+                    "duration": _dur(dur), "days_of_operation": "Daily",
+                    "fare_inr": int(round(fare * mult * RNG.uniform(0.92, 1.12) / 10) * 10),
+                    "amenities": amen, "seats_note": "Seat availability confirmed at booking", "note": NOTE,
+                })
+    rows.sort(key=lambda r: (r["from_city"], r["to_city"], r["departure"]))
+    return rows
+
+
 def write(path: Path, rows: list[dict]):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as f:
@@ -249,10 +368,12 @@ def write(path: Path, rows: list[dict]):
 
 def main():
     d = get_settings().data_dir.resolve()
-    print("Writing SAMPLE schedule and hotel data:")
+    print("Writing SAMPLE schedule and stay data:")
     write(d / "flights" / "flight_schedules.csv", flights())
     write(d / "trains" / "train_schedules.csv", trains())
-    write(d / "hotels" / "hotels.csv", hotels())
+    h = hotels()
+    write(d / "hotels" / "hotels.csv", h + other_stays(len({r["hotel_id"] for r in h})))
+    write(d / "buses" / "bus_schedules.csv", buses())
 
 
 if __name__ == "__main__":

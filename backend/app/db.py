@@ -107,6 +107,7 @@ MIGRATIONS = {
         "hotel_stars": "INTEGER",
         "lookup_found": "INTEGER",    # 1 = our data had matching rows, 0 = unmet demand
         "web_used": "INTEGER",        # assistant turns: answered with web search results
+        "results": "TEXT",            # assistant turns: JSON structured cards (flights, stays, visa, ...)
     }
 }
 
@@ -134,7 +135,7 @@ def ensure_conversation(conv_id: str, channel: str = "web"):
 
 
 def add_message(conv_id: str, role: str, content: str, **fields) -> int:
-    for k in ("destinations", "not_offered", "packages", "sources"):
+    for k in ("destinations", "not_offered", "packages", "sources", "results"):
         if k in fields and fields[k] is not None:
             fields[k] = json.dumps(fields[k])
     cols = ["conversation_id", "role", "content", "created_at", *fields]
@@ -154,7 +155,7 @@ def recent_messages(conv_id: str, limit: int = 20) -> list[dict]:
     out = []
     for r in rows:
         d = dict(r)
-        for k in ("destinations", "not_offered", "packages", "sources"):
+        for k in ("destinations", "not_offered", "packages", "sources", "results"):
             d[k] = json.loads(d[k]) if d.get(k) else []
         out.append(d)
     return out

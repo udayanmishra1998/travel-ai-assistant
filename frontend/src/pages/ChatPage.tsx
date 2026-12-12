@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import ResultCards, { type BookingRequest, type Result } from '../components/ResultCards'
 import LeadForm, { type Prefill } from '../components/LeadForm'
 
 type Package = {
@@ -25,6 +26,7 @@ type Msg = {
   content: string
   id?: number
   packages?: Package[]
+  results?: Result[]
   sources?: Source[]
   handover?: Handover | null
   lead?: 'open' | 'done' | 'dismissed'
@@ -141,6 +143,20 @@ export default function ChatPage() {
     ])
   }
 
+  // "Request booking" on a flight, train, bus, stay or package card opens the consultant form pre-filled.
+  function requestBooking(b: BookingRequest) {
+    setMessages((ms) => [
+      ...ms,
+      {
+        role: 'assistant',
+        local: true,
+        content: `Great choice! Share your details and a travel consultant will confirm availability and book it for you:\n\n**${b.summary}**`,
+        handover: { reason: 'booking_intent', message: 'Usually within 2 working hours.', prefill: { destination: b.destination, notes: b.summary } },
+        lead: 'open',
+      },
+    ])
+  }
+
   async function sendFeedback(i: number, m: Msg, value: number) {
     const v = m.feedback === value ? 0 : value
     update(i, { feedback: v })
@@ -210,6 +226,7 @@ export default function ChatPage() {
               streaming: false,
               id: ev.message_id,
               packages: ev.packages,
+              results: ev.results,
               sources: ev.sources,
               handover: leadDone ? null : ev.handover,
               lead: ev.handover && !leadDone ? 'open' : undefined,
@@ -279,6 +296,7 @@ export default function ChatPage() {
                 ))}
               </div>
             )}
+            {m.results && m.results.length > 0 && <ResultCards results={m.results} onBook={requestBooking} />}
             {m.handover && m.lead === 'open' && (
               <LeadForm
                 conversationId={conversationId}
@@ -317,7 +335,7 @@ export default function ChatPage() {
             {m.sources && m.sources.length > 0 && (
               <div className="sources">
                 Sources:{' '}
-                {m.sources.map((s) => (
+                {m.sources.filter((s) => !(s.url && m.results?.some((r) => r.kind === 'web'))).map((s) => (
                   s.url ? (
                     <a key={s.source} className="source web" href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>
                       🌐 {s.title.length > 48 ? s.title.slice(0, 46) + '…' : s.title}
