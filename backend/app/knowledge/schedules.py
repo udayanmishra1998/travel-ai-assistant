@@ -39,7 +39,8 @@ REACH_WORDS = re.compile(r"\b(how (do i|to|can i|can we) (reach|get|go|travel)|r
 # alias -> canonical place keys (matched against city/station columns, lower-case substring)
 ALIASES: dict[str, list[str]] = {
     "delhi": ["delhi"], "new delhi": ["delhi"], "mumbai": ["mumbai"], "bombay": ["mumbai"],
-    "bengaluru": ["bengaluru"], "bangalore": ["bengaluru"], "hyderabad": ["hyderabad"], "chennai": ["chennai"],
+    "bengaluru": ["bengaluru"], "bangalore": ["bengaluru"], "hyderabad": ["hyderabad", "secunderabad"],
+    "secunderabad": ["hyderabad", "secunderabad"], "chennai": ["chennai"],
     "madras": ["chennai"], "kolkata": ["kolkata"], "calcutta": ["kolkata"], "howrah": ["kolkata"],
     "zurich": ["zurich"], "switzerland": ["zurich", "lucerne", "interlaken", "zermatt"], "lucerne": ["lucerne"],
     "interlaken": ["interlaken"], "zermatt": ["zermatt"], "paris": ["paris"], "france": ["paris"],
@@ -393,7 +394,7 @@ def unknown_destination(text: str, p: Places, not_offered: list[str] | None = No
         return None
     if not_offered:
         return not_offered[0]
-    m = re.search(r"\b(?:to|in|for)\s+([A-Za-z][A-Za-z]+(?:\s+[A-Z][a-z]+)?)", text)
+    m = re.search(r"\b(?:to|in|for|reach|visit)\s+([A-Za-z][A-Za-z]+(?:\s+[A-Z][a-z]+)?)", text)
     if m and m.group(1).lower() not in ALIASES and m.group(1).split()[0].lower() not in _NOT_PLACES:
         return m.group(1).title()
     return None
@@ -441,6 +442,14 @@ def lookup(text: str, not_offered: list[str] | None = None) -> tuple[str, list[d
             results.append({"kind": kind, "title": _route_title(kind, p, text), "total": 0, "items": [], "missing": what,
                             "where": where})
         sources.append({"source": src, "title": title.title(), "category": src.split("/")[0]})
+    if not blocks and reach_only and (missing_dest or (p.origin and p.dest)):
+        # "Travel from Delhi to X": no flight, train or bus at all. Say so instead of handing the model nothing.
+        modes = [m for m, w in (("flights", want_f), ("trains", want_t), ("buses", want_b)) if w]
+        what = ", ".join(modes[:-1]) + f" or {modes[-1]}" if len(modes) > 1 else (modes[0] if modes else "routes")
+        where = missing_dest or f"{p.origin_name} → {p.dest_name}"
+        blocks.append(f"TRAVEL OPTIONS: we have no {what} for {where} in our data. Say so honestly and offer a consultant.")
+        results.append({"kind": "flights", "title": where, "total": 0, "items": [], "missing": what, "where": where})
+        sources.append({"source": "flights/flight_schedules.csv", "title": "Flight Schedules", "category": "flights"})
     if not blocks:
         return "", [], []
     return ("\n\n".join(blocks) + "\nThese are indicative schedules and rates; a travel consultant confirms live availability and books.",

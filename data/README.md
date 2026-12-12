@@ -26,7 +26,7 @@ Created by `backend/app/synth_data.py` (`.venv/bin/python -m app.synth_data`). A
 
 | File | Contents |
 |---|---|
-| `flights/flight_schedules.csv` | 226 flights from Delhi, Mumbai, Bengaluru, Hyderabad, Chennai, Kolkata to every package destination: times, duration, stops, days, economy/business fares, baggage |
-| `trains/train_schedules.csv` | 79 journeys: Rajasthan, Kerala, Agra, Goa, Darjeeling (India) plus Swiss, Paris–Zurich, Italian, Malaysian and Vietnamese routes, with class-wise fares |
+| `flights/flight_schedules.csv` | 334 flights: 226 from Delhi, Mumbai, Bengaluru, Hyderabad, Chennai, Kolkata to every package destination, plus 108 domestic flights both ways between those six metros (all 15 pairs): times, duration, stops, days, economy/business fares, baggage |
+| `trains/train_schedules.csv` | 113 journeys (79 holiday routes + 34 metro-to-metro, e.g. Delhi–Hyderabad, Bengaluru–Chennai): Rajasthan, Kerala, Agra, Goa, Darjeeling (India) plus Swiss, Paris–Zurich, Italian, Malaysian and Vietnamese routes, with class-wise fares |
 | `hotels/hotels.csv` | 333 room rates across 26 package cities. `property_type`: Hotel, Resort, Boutique / Heritage hotel, Villa resort (104 properties) plus Homestay, Guesthouse, Farmstay, Hostel, Villa, Service apartment and Houseboat (32 properties). Stars (hotels only), area, rating, room type, price per night, guests, breakfast, cancellation, amenities |
-| `buses/bus_schedules.csv` | 60 bus services both ways on 15 routes (Rajasthan, Delhi–Manali/Agra, Kerala, Bengaluru/Mumbai–Goa, Mumbai–Udaipur): operator, bus type, boarding and drop points, times, fare, amenities |
+| `buses/bus_schedules.csv` | 74 bus services both ways on 19 routes, incl. Bengaluru–Chennai/Hyderabad, Hyderabad–Chennai, Mumbai–Hyderabad (Rajasthan, Delhi–Manali/Agra, Kerala, Bengaluru/Mumbai–Goa, Mumbai–Udaipur): operator, bus type, boarding and drop points, times, fare, amenities |

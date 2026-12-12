@@ -26,7 +26,9 @@ INTENT_RULES: list[tuple[str, list[str]]] = [
                 "houseboat", "b&b", "bnb", "paying guest", " pg ", "cottage", "haveli"]),
     ("price_offers", ["price", "cost", "how much", "offer", "discount", "deal", "cheap", "emi", "payment"]),
     ("itinerary", ["itinerary", "day by day", "day-by-day", "schedule", "plan for day", "what will we do", "sightseeing"]),
-    ("flights_transport", ["airport", "transfer", "transport", "how do i reach", "how to reach", "how can i reach", "get to ", "how to go", "getting to"]),
+    ("flights_transport", ["airport", "transfer", "transport", "how do i reach", "how to reach", "how can i reach", "get to ", "how to go", "getting to",
+                           "travel from", "traveling from", "travelling from", "go from", "get from", "commute from", "route from",
+                           "options from"]),
     ("destination_info", ["weather", "best time", "season", "things to do", "food", "currency", "safe", "tips"]),
     ("recommendation", ["suggest", "recommend", "honeymoon", "family", "trip", "holiday", "vacation", "package", "tour", "under", "budget", "plan"]),
 ]

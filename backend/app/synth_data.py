@@ -357,6 +357,124 @@ def buses() -> list[dict]:
     return rows
 
 
+# ---------------------------------------------------------------- domestic city-to-city
+# Separate RNG so adding these never changes the rows generated above.
+DRNG = random.Random(11)
+METROS = {"Delhi": "DEL", "Mumbai": "BOM", "Bengaluru": "BLR", "Hyderabad": "HYD", "Chennai": "MAA", "Kolkata": "CCU"}
+# block time in hours between metro pairs (both directions)
+METRO_HOURS = {
+    ("Delhi", "Mumbai"): 2.2, ("Delhi", "Bengaluru"): 2.8, ("Delhi", "Hyderabad"): 2.2, ("Delhi", "Chennai"): 2.8,
+    ("Delhi", "Kolkata"): 2.2, ("Mumbai", "Bengaluru"): 1.7, ("Mumbai", "Hyderabad"): 1.4, ("Mumbai", "Chennai"): 1.9,
+    ("Mumbai", "Kolkata"): 2.6, ("Bengaluru", "Hyderabad"): 1.2, ("Bengaluru", "Chennai"): 1.0, ("Bengaluru", "Kolkata"): 2.5,
+    ("Hyderabad", "Chennai"): 1.2, ("Hyderabad", "Kolkata"): 2.1, ("Chennai", "Kolkata"): 2.2,
+}
+DOMESTIC_DEPS = [5.5, 6.75, 8.25, 10.0, 12.5, 15.25, 17.75, 19.5, 21.25, 22.75]
+
+
+def domestic_flights(used: set[str]) -> list[dict]:
+    """Metro-to-metro flights both ways (15 pairs), 3-4 per direction."""
+    rows = []
+    for (a, b), hours in METRO_HOURS.items():
+        for origin, dest in ((a, b), (b, a)):
+            for dep in sorted(DRNG.sample(DOMESTIC_DEPS, DRNG.choice([3, 4]))):
+                airline, code = DRNG.choice(AIRLINES["d"])
+                stops = 0 if DRNG.random() < 0.85 else 1
+                via = "" if not stops else next(c for c in ("Hyderabad", "Mumbai", "Delhi") if c not in (origin, dest))
+                dur = hours + (2.0 + DRNG.uniform(0, 1.5) if stops else 0) + DRNG.uniform(-0.15, 0.2)
+                arr = dep + dur
+                while (no := f"{code} {DRNG.randint(100, 999)}") in used:
+                    pass
+                used.add(no)
+                fare = int(round((2600 + 1500 * hours) * (1 + DRNG.uniform(-0.15, 0.25)) * (0.92 if stops else 1) / 100) * 100)
+                rows.append({
+                    "flight_no": no, "airline": airline, "origin_city": origin, "origin_code": METROS[origin],
+                    "destination_city": dest, "destination_code": METROS[dest], "destination_country": "India",
+                    "departure_local": _hhmm(dep), "arrival_local": _hhmm(arr) + (" (+1)" if arr >= 24 else ""),
+                    "duration": _dur(dur), "stops": stops, "via": via, "days_of_operation": DRNG.choice(DAYS_PATTERNS),
+                    "economy_fare_inr": fare, "business_fare_inr": "", "checkin_baggage": "15 kg",
+                    "valid_from": VALID[0], "valid_to": VALID[1], "note": NOTE,
+                })
+    return rows
+
+
+STATIONS = {"Delhi": ("New Delhi", "NDLS"), "Mumbai": ("Mumbai Central", "MMCT"), "Bengaluru": ("KSR Bengaluru", "SBC"),
+            "Hyderabad": ("Hyderabad (Secunderabad)", "SC"), "Chennai": ("Chennai Central", "MAS"), "Kolkata": ("Howrah (Kolkata)", "HWH")}
+# corridor: (hours, departures, train names)
+METRO_TRAINS = {
+    ("Delhi", "Mumbai"): (15.8, [16.6, 17.2], ["Western Capital Rajdhani-style", "Golden Coast Express"]),
+    ("Delhi", "Kolkata"): (17.2, [16.9, 6.25], ["Eastern Capital Rajdhani-style", "Ganga Plains Mail"]),
+    ("Delhi", "Chennai"): (28.5, [15.9], ["Grand Southern Express"]),
+    ("Delhi", "Bengaluru"): (33.5, [20.8], ["Deccan Capital Express"]),
+    ("Delhi", "Hyderabad"): (22.5, [15.9, 6.9], ["Charminar Capital Express", "Telangana Link Express"]),
+    ("Mumbai", "Bengaluru"): (23.5, [20.6], ["Udyan-style Garden City Express"]),
+    ("Mumbai", "Chennai"): (22.8, [12.7], ["Coromandel West Mail"]),
+    ("Mumbai", "Hyderabad"): (14.5, [21.75], ["Hussain Sagar-style Night Express"]),
+    ("Bengaluru", "Chennai"): (5.0, [6.0, 14.5], ["Shatabdi-style Garden Chair Car", "Brindavan-style Express"]),
+    ("Bengaluru", "Hyderabad"): (11.2, [19.8], ["Kacheguda Night Express"]),
+    ("Hyderabad", "Chennai"): (12.5, [18.3], ["Charminar-style Coastal Express"]),
+    ("Chennai", "Kolkata"): (27.5, [8.75], ["Coromandel East Express"]),
+    ("Mumbai", "Kolkata"): (31.5, [21.1], ["Gitanjali-style Express"]),
+}
+
+
+def _train_fares(hours: float) -> dict:
+    if hours <= 6:
+        return {"CC": int(round((450 + 160 * hours) / 10) * 10), "EC": int(round((900 + 320 * hours) / 10) * 10)}
+    sl = int(round((150 + 28 * hours) / 10) * 10)
+    return {"SL": sl, "3A": int(round(sl * 2.6 / 10) * 10), "2A": int(round(sl * 3.7 / 10) * 10), "1A": int(round(sl * 6.2 / 10) * 10)}
+
+
+def domestic_trains(nos: set[str]) -> list[dict]:
+    rows = []
+    for (a, b), (hours, deps, names) in METRO_TRAINS.items():
+        for direction, (fr, to) in enumerate(((a, b), (b, a))):
+            for i, dep in enumerate(deps):
+                dep = (dep + (DRNG.choice([0.5, 1.0, 1.5]) if direction else 0)) % 24
+                while (no := str(DRNG.randint(90100, 99899))) in nos:
+                    pass
+                nos.add(no)
+                dur = hours + DRNG.uniform(-0.3, 0.3)
+                arr = dep + dur
+                plus = " (+2)" if arr >= 48 else " (+1)" if arr >= 24 else ""
+                rows.append({
+                    "train_no": no, "train_name": names[i % len(names)], "country": "India",
+                    "from_station": STATIONS[fr][0], "from_code": STATIONS[fr][1], "to_station": STATIONS[to][0], "to_code": STATIONS[to][1],
+                    "departure": _hhmm(dep), "arrival": _hhmm(arr) + plus, "duration": _dur(dur),
+                    "days_of_operation": DRNG.choice(DAYS_T),
+                    "classes_and_fares_inr": " | ".join(f"{c}: ₹{f:,}" for c, f in _train_fares(hours).items()),
+                    "booking_note": "Book 60 days ahead in peak season", "note": NOTE,
+                })
+    return rows
+
+
+METRO_BUSES = [  # from, boarding, to, drop, hours, departures, base fare
+    ("Bengaluru", "Majestic (Kempegowda)", "Chennai", "Koyambedu CMBT", 6.5, [7.0, 22.0, 23.0], 650),
+    ("Bengaluru", "Madiwala", "Hyderabad", "Ameerpet", 10.5, [20.0, 21.5], 1150),
+    ("Hyderabad", "Ameerpet", "Chennai", "Koyambedu CMBT", 11.5, [19.0], 1100),
+    ("Mumbai", "Dadar East", "Hyderabad", "Ameerpet", 13.5, [17.0], 1300),
+]
+
+
+def domestic_buses(start: int) -> list[dict]:
+    rows, n = [], start
+    for fr, board, to, drop, hours, deps, fare in METRO_BUSES:
+        for direction in (0, 1):
+            a, ab, b, bb = (fr, board, to, drop) if direction == 0 else (to, drop, fr, board)
+            for dep in deps:
+                n += 1
+                btype, mult, amen = DRNG.choice(BUS_TYPES if hours >= 6 else BUS_TYPES[1:])
+                dur = hours + DRNG.uniform(-0.3, 0.5)
+                arr = dep + dur
+                rows.append({
+                    "bus_id": f"BUS-{n:03d}", "operator": DRNG.choice(BUS_OPERATORS["south" if "Mumbai" not in (a, b) else "west"]),
+                    "bus_type": btype, "from_city": a, "boarding_point": ab, "to_city": b, "drop_point": bb,
+                    "departure": _hhmm(dep), "arrival": _hhmm(arr) + (" (+1)" if arr >= 24 else ""), "duration": _dur(dur),
+                    "days_of_operation": "Daily", "fare_inr": int(round(fare * mult * DRNG.uniform(0.92, 1.12) / 10) * 10),
+                    "amenities": amen, "seats_note": "Seat availability confirmed at booking", "note": NOTE,
+                })
+    return rows
+
+
 def write(path: Path, rows: list[dict]):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as f:
@@ -369,11 +487,18 @@ def write(path: Path, rows: list[dict]):
 def main():
     d = get_settings().data_dir.resolve()
     print("Writing SAMPLE schedule and stay data:")
-    write(d / "flights" / "flight_schedules.csv", flights())
-    write(d / "trains" / "train_schedules.csv", trains())
+    fl, tr = flights(), trains()
     h = hotels()
-    write(d / "hotels" / "hotels.csv", h + other_stays(len({r["hotel_id"] for r in h})))
-    write(d / "buses" / "bus_schedules.csv", buses())
+    stays = h + other_stays(len({r["hotel_id"] for r in h}))
+    bs = buses()
+    # Domestic metro-to-metro routes, appended (own RNG, so the rows above don't change).
+    fl += domestic_flights({r["flight_no"] for r in fl})
+    tr += domestic_trains({r["train_no"] for r in tr})
+    bs += domestic_buses(len(bs))
+    write(d / "flights" / "flight_schedules.csv", fl)
+    write(d / "trains" / "train_schedules.csv", tr)
+    write(d / "hotels" / "hotels.csv", stays)
+    write(d / "buses" / "bus_schedules.csv", bs)
 
 
 if __name__ == "__main__":
